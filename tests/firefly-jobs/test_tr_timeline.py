@@ -59,6 +59,16 @@ class TestParsing:
         e = ev("BANK_TRANSACTION_INCOMING", 100.0, [("\u00dcbersicht", {"IBAN": "..4455"})])
         assert tt.counterparty_iban(e) is None
 
+    @pytest.mark.parametrize("masked", ["\u00b7\u00b74455", "\u2022\u20224455", "****4455"])
+    def test_any_masking_is_skipped_for_the_full_iban(self, masked):
+        # Trade Republic switched from ".." to middle dots; a mask read as an IBAN is just
+        # its last digits, which never match an own account.
+        e = ev("BANK_TRANSACTION_OUTGOING", -73200.0, [
+            ("\u00dcbersicht", {"Empf\u00e4nger": "Kontoinhaber", "IBAN": masked}),
+            ("Empf\u00e4nger", {"IBAN": OWN_IBAN_SPACED}),
+        ])
+        assert tt.counterparty_iban(e) == OWN_IBAN
+
     def test_field_looks_across_sections(self):
         e = ev("ORDER_EXECUTED", -10.0, [("\u00dcbersicht", {"Asset": "Fonds A"}),
                                           ("Transaktion", {tt.FEE: "1,00 \u20ac"})])

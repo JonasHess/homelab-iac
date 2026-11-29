@@ -95,14 +95,17 @@ def field(event, *names):
 def counterparty_iban(event):
     """Full IBAN of the other party, without spaces, or None.
 
-    An event can show the IBAN twice: masked in the overview ('..3119') and in full in a
-    section of its own. The masked one comes first, so taking the first field titled IBAN
-    would lose the account it identifies.
+    An event can show the IBAN twice: masked in the overview and in full in a section of
+    its own. The masked one comes first, so taking the first field titled IBAN would lose
+    the account it identifies. Only a value shaped like a whole IBAN counts: the mask
+    characters have changed before ('..3119', later two middle dots), and a mask taken
+    for an IBAN leaves just its last digits, which match no own account, so a movement
+    between own accounts is booked as a payment.
     """
     for _, f in tables(event):
-        v = f.get("IBAN")
-        if v and not str(v).startswith(".."):
-            return re.sub(r"[^A-Z0-9]", "", str(v).upper())
+        v = re.sub(r"[^A-Z0-9]", "", str(f.get("IBAN") or "").upper())
+        if re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", v):
+            return v
     return None
 
 
