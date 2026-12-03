@@ -1,5 +1,7 @@
 import datetime, json, os, re, sys, urllib.error, urllib.request
 
+from firefly_common import IBAN_SUFFIX, carries_own_iban, own_ibans as read_own_ibans, payee_key
+
 # Keeps one payee per merchant on withdrawals. Two things split a merchant otherwise:
 #
 # - A PayPal payment reaches Firefly as a withdrawal to "PayPal Europe ...", which hides
@@ -17,9 +19,6 @@ import datetime, json, os, re, sys, urllib.error, urllib.request
 PAYPAL = re.compile(r"(?i)paypal")
 MARK = "\x1f"  # stands for a bank line break ("; ") while a description is parsed
 LINE = 35  # width of a SEPA remittance line, at which banks cut the description
-# Umlauts appear as themselves, transcribed (ae) or dropped (a); all three fold to the plain
-# vowel, as in the ledger check, so both jobs agree on what one payee is.
-UMLAUTS = str.maketrans({"\u00e4": "a", "\u00f6": "o", "\u00fc": "u", "\u00df": "ss"})
 
 
 def _phrase(text):
@@ -107,39 +106,35 @@ def merchant(description):
     return "".join(out).strip() or None
 
 
-def same_payee_key(name):
-    """Names that differ only in spacing, punctuation or case belong to one payee.
-
-    Descriptions spell a merchant inconsistently - one bank upper-cases everything, older
-    exports drop every space - so matching on the exact name would open a new payee for
-    each spelling and split one merchant's spending across several.
-    """
-    key = re.sub(r"[^a-z0-9]", "", name.lower().translate(UMLAUTS))
-    return key.replace("ae", "a").replace("oe", "o").replace("ue", "u")
-
-
 def preferred(payees):
-    """Id of the most readable of several spellings: spaced, then mixed case, then oldest."""
+    """Id of the most readable of several spellings: spaced, then mixed case, then oldest.
+
+    A bracketed IBAN and trailing separators (" -", ".") are left out of the comparison:
+    they add a space or a character without making the name any more readable.
+    """
     def score(item):
         pid, name = item
-        mixed = any(c.islower() for c in name) and name[:1].isupper()
-        return (name.count(" "), mixed, -int(pid))
+        plain = IBAN_SUFFIX.sub("", name).rstrip(" -./")
+        mixed = any(c.islower() for c in plain) and plain[:1].isupper()
+        return (plain.count(" "), mixed, plain == name, -int(pid))
     return max(payees.items(), key=score)[0]
 
 
-def plan(groups, payees=None, ignore_ids=()):
+def plan(groups, payees=None, ignore_ids=(), own_ibans=()):
     """Payee changes for single-split withdrawals.
 
     payees     - existing expense accounts, id -> name. A merchant that already has one,
                  in whatever spelling, is booked onto it rather than onto a new account.
     ignore_ids - payee ids kept apart on purpose although their names fold together
                  (someone holding two accounts at one bank); they are never merged.
+    own_ibans  - IBANs of your own accounts. Payees named after one of them are the
+                 per-account self-payees and differ only in that IBAN; they are left alone.
     """
     skip = {str(i) for i in ignore_ids}
     by_key = {}
     for pid, name in (payees or {}).items():
-        if str(pid) not in skip:
-            by_key.setdefault(same_payee_key(name), {})[pid] = name
+        if str(pid) not in skip and not carries_own_iban(name, own_ibans):
+            by_key.setdefault(payee_key(name), {})[pid] = name
     changes, seen = [], set()
     for g in groups:
         txs = g["attributes"]["transactions"]
@@ -148,14 +143,15 @@ def plan(groups, payees=None, ignore_ids=()):
         seen.add(g["id"])
         s = txs[0]
         old = s.get("destination_name") or ""
-        if s["type"] != "withdrawal" or str(s.get("destination_id")) in skip:
+        if (s["type"] != "withdrawal" or str(s.get("destination_id")) in skip
+                or carries_own_iban(old, own_ibans)):
             continue
         name = merchant(s.get("description") or "") if PAYPAL.search(old) else old
         if not name:
             continue
         change = {"group": g["id"], "journal": s["transaction_journal_id"],
                   "date": s["date"][:10], "amount": s["amount"], "old": old, "new": name}
-        known = by_key.get(same_payee_key(name))
+        known = by_key.get(payee_key(name))
         if known:
             change["payee_id"] = preferred(known)
             change["new"] = known[change["payee_id"]]
@@ -205,7 +201,9 @@ def main():
         if page >= max(1, d["meta"]["pagination"]["total_pages"]):
             break
         page += 1
-    changes = plan(groups, payees, ignore_ids)
+    own = read_own_ibans(a for kind in ("asset", "liabilities")
+                         for a in api(f"/api/v1/accounts?type={kind}&limit=500")["data"])
+    changes = plan(groups, payees, ignore_ids, own)
     print(f"window {since} .. {today}: {len(groups)} withdrawals, {len(changes)} payees to change")
     failed = 0
     for c in changes:

@@ -218,3 +218,16 @@ class TestDuplicatePayees:
                   ("279", "expense", "Hetzner Online GmbH")]
         rows = lc.duplicate_payees(payees, ignore_ids={"1", "141"})
         assert len(rows) == 1 and "etzner" in rows[0].lower()
+
+
+class TestDuplicatePayeesWithBookings:
+    PAYEES = [("1", "expense", "Imbiss Nord"), ("2", "expense", "IMBISS NORD")]
+
+    def test_an_empty_second_spelling_is_not_reported(self):
+        # The payee tidy moves bookings off a second spelling and leaves the empty account;
+        # an empty account splits nothing.
+        assert lc.duplicate_payees(self.PAYEES, has_bookings=lambda pid: pid == "1") == []
+
+    def test_two_spellings_with_bookings_are_reported(self):
+        assert len(lc.duplicate_payees(self.PAYEES, has_bookings=lambda pid: True)) == 1
+

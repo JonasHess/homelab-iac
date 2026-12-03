@@ -152,3 +152,31 @@ class TestSpellingVariants:
         payees = {"3": "B\u00e4ckerei M\u00fcller", "4": "BAECKEREI MUELLER"}
         change = pt.plan([split("1", dest="BAECKEREI MUELLER", dest_id="4", desc="x")], payees)[0]
         assert change["payee_id"] == "3"
+
+
+class TestIbanSuffix:
+    PAYEES = {"20": "Stadtwerke Nord", "21": "Stadtwerke Nord (DE00100000000000000099)"}
+
+    def test_a_name_with_an_iban_attached_moves_to_the_plain_name(self):
+        change = pt.plan([split("1", dest="Stadtwerke Nord (DE00100000000000000099)", dest_id="21",
+                                desc="x")], self.PAYEES)[0]
+        assert (change["payee_id"], change["new"]) == ("20", "Stadtwerke Nord")
+
+    def test_payees_named_after_own_accounts_are_never_merged(self):
+        # One self-payee per own account; folding their IBANs away would make them one.
+        payees = {"30": "Kontoinhaber (DE00100000000000000001)",
+                  "31": "Kontoinhaber (DE00100000000000000002)"}
+        own = {"DE00100000000000000001": "Giro", "DE00100000000000000002": "Depot"}
+        rows = [split("1", dest=payees["31"], dest_id="31", desc="x")]
+        assert pt.plan(rows, payees, own_ibans=own) == []
+
+
+class TestPreferred:
+    def test_trailing_separators_do_not_count_as_a_word(self):
+        # Without this the newer "...str. -" would win over the plain, older spelling.
+        assert pt.preferred({"40": "Imbiss Musterstadt Hauptstr", "41": "Imbiss Musterstadt Hauptstr. -"}) == "40"
+
+    def test_the_plain_name_wins_over_the_one_with_an_iban(self):
+        assert pt.preferred({"50": "Stadtwerke Nord GmbH",
+                             "51": "Stadtwerke Nord GmbH (DE00100000000000000099)"}) == "50"
+

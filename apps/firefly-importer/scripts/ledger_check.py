@@ -2,6 +2,8 @@ import datetime, json, os, re, smtplib, ssl, urllib.request
 from collections import defaultdict
 from email.message import EmailMessage
 
+from firefly_common import carries_own_iban, compact, own_ibans as read_own_ibans, payee_key
+
 # Three read-only checks over a window of the ledger. Each one exists because it has
 # already caught real money: mis-booked own-account transfers, re-imported duplicates,
 # and transactions the auto-categorise rules silently stopped matching.
@@ -131,27 +133,13 @@ def uncategorised(groups):
 # A payee account whose name is "X (DE12...)" sitting next to one named plainly "X" is
 # the same counterparty twice, and so is a pair differing only in case or spacing. Both
 # appear when someone changes bank: the importer matches on IBAN, so a new IBAN makes a
-# new payee and the history silently splits in two.
+# new payee and the history silently splits in two. What counts as one payee is
+# firefly_common.payee_key, shared with the payee tidy that merges them.
 #
 # Grouped per account TYPE on purpose. Firefly keeps revenue and expense accounts in
 # separate namespaces, so one of each for the same person is correct, not a duplicate -
 # that is normal for anyone you both pay and receive from.
-IBAN_SUFFIX = re.compile(r"\s*\((?:[A-Z]{2}\d{10,30})\)\s*$")
-
-
-# Umlauts reach Firefly in three spellings depending on the source - kept, transliterated
-# (ae) or dropped (a) - so all three fold to the plain vowel. This can merge two genuinely
-# different names that differ only there; that costs one line in the report, while missing
-# the fold lets a payee split unnoticed.
-UMLAUTS = str.maketrans({"\u00e4": "a", "\u00f6": "o", "\u00fc": "u", "\u00df": "ss"})
-
-
-def _payee_key(name):
-    key = re.sub(r"[^a-z0-9]", "", IBAN_SUFFIX.sub("", name).lower().translate(UMLAUTS))
-    return key.replace("ae", "a").replace("oe", "o").replace("ue", "u")
-
-
-def duplicate_payees(payees, ignore_ids=(), own_ibans=()):
+def duplicate_payees(payees, ignore_ids=(), own_ibans=(), has_bookings=None):
     """payees: iterable of (id, type, name). Returns one line per duplicate group.
 
     Self-payees - named after one of your own accounts' IBANs, one per account - are
@@ -159,19 +147,24 @@ def duplicate_payees(payees, ignore_ids=(), own_ibans=()):
     purpose, and a new one appears whenever an account is added. `ignore_ids` names
     payee accounts that are legitimately split in some other way, such as a person who
     really holds two accounts at the same bank.
+
+    has_bookings(id) -> bool, when given, drops members without any booking before a
+    group counts: the payee tidy empties a second spelling but leaves its account, and an
+    empty account splits nothing. It is only asked about members of a would-be group.
     """
     skip = {str(i) for i in ignore_ids}
-    own = {re.sub(r"[^A-Z0-9]", "", i.upper()) for i in own_ibans}
+    own = {compact(i) for i in own_ibans}
     groups = defaultdict(list)
     for pid, kind, name in payees:
-        digits = re.sub(r"[^A-Z0-9]", "", name.upper())
-        if str(pid) in skip or any(i in digits for i in own):
+        if str(pid) in skip or carries_own_iban(name, own):
             continue
-        key = _payee_key(name)
+        key = payee_key(name)
         if key:
             groups[(kind, key)].append((pid, name))
     out = []
     for (kind, _), members in sorted(groups.items()):
+        if len(members) > 1 and has_bookings:
+            members = [m for m in members if has_bookings(m[0])]
         if len(members) > 1:
             listed = " | ".join(f"#{pid} {name!r}" for pid, name in sorted(members))
             out.append(f"[{kind}] {listed}")
@@ -206,16 +199,8 @@ def main():
     loan_payees = {str(p) for p in json.loads(os.environ.get("LEDGER_CHECK_LOAN_PAYEES", "[]"))}
     ignore_payees = json.loads(os.environ.get("LEDGER_CHECK_IGNORE_PAYEE_IDS", "[]"))
 
-    # Firefly holds one IBAN per account. An account's other IBAN - the one before a bank
-    # merger, or one the account field cannot take because the bank never reports it -
-    # goes into the account number field, so both are read.
-    own_ibans = {}
-    for kind in ("asset", "liabilities"):
-        for a in api(f"/api/v1/accounts?type={kind}&limit=200")["data"]:
-            for field in ("iban", "account_number"):
-                iban = re.sub(r"[^A-Z0-9]", "", (a["attributes"].get(field) or "").upper())
-                if re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", iban):
-                    own_ibans[iban] = a["attributes"]["name"]
+    own_ibans = read_own_ibans(a for kind in ("asset", "liabilities")
+                               for a in api(f"/api/v1/accounts?type={kind}&limit=200")["data"])
 
     payees = []
     for kind in ("revenue", "expense"):
@@ -245,7 +230,10 @@ def main():
     uncat = uncategorised(groups)
     # Loan self-payees are self-payees too; their accounts just carry no IBAN to know
     # them by, which is why they are configured.
-    dup_payees = duplicate_payees(payees, set(ignore_payees) | loan_payees, own_ibans)
+    dup_payees = duplicate_payees(
+        payees, set(ignore_payees) | loan_payees, own_ibans,
+        has_bookings=lambda pid: api(f"/api/v1/accounts/{pid}/transactions?limit=1")
+                                 ["meta"]["pagination"]["total"] > 0)
 
     print(f"window {since} .. {today}  ({len(groups)} groups, {len(own_ibans)} own IBANs, "
           f"{len(payees)} payees)")

@@ -30,6 +30,8 @@ metadata:
 data:
   tr_timeline.py: |
 {{ .Files.Get "scripts/tr_timeline.py" | indent 4 }}
+  firefly_common.py: |
+{{ .Files.Get "scripts/firefly_common.py" | indent 4 }}
 ---
 apiVersion: v1
 kind: ConfigMap

@@ -2,6 +2,8 @@ import collections, datetime, json, os, pathlib, re, smtplib, ssl, subprocess, s
 import urllib.error, urllib.parse, urllib.request
 from email.message import EmailMessage
 
+from firefly_common import own_ibans as read_own_ibans
+
 # Books Trade Republic transactions into Firefly III from the broker's timeline - the
 # raw event list pytr writes with `export_transactions` (all_events.json). Runs nightly
 # on a saved web session and never logs in itself; see session_alive().
@@ -342,14 +344,9 @@ def own_ibans():
     account's previous IBAN - a bank merger changes it, while history keeps the old one -
     goes into its account number field, which is read too.
     """
-    ibans = set()
-    for kind in ("asset", "liabilities"):
-        for a in api("/api/v1/accounts", params={"type": kind, "limit": 500})["data"]:
-            for field_ in ("iban", "account_number"):
-                v = re.sub(r"[^A-Z0-9]", "", (a["attributes"].get(field_) or "").upper())
-                if re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", v):
-                    ibans.add(v)
-    return ibans
+    return set(read_own_ibans(a for kind in ("asset", "liabilities")
+                              for a in api("/api/v1/accounts",
+                                           params={"type": kind, "limit": 500})["data"]))
 
 
 def read_stamp(state_dir, name):

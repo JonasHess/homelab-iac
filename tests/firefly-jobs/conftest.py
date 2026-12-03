@@ -1,6 +1,9 @@
 import importlib.util, pathlib, sys
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "apps" / "firefly-importer" / "scripts"
+# In a pod, Python puts the script's own directory on the path, where firefly_common.py sits
+# beside it; the tests need the same to import a job that uses it.
+sys.path.insert(0, str(SCRIPTS))
 
 def _load(name):
     """Import a job script by path.
