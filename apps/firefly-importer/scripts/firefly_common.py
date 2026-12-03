@@ -133,23 +133,33 @@ def fetch_all(path, params=None):
         page += 1
 
 
-def send_mail(subject, body):
-    """Send a plain-text mail with the MAIL_* settings every job is given.
-
-    STARTTLS verifies the server certificate unless MAIL_ENCRYPTION is set to anything
-    but "tls". Failures raise; a job that has to report something should not end quietly
-    when the report cannot go out.
-    """
+def new_message(subject, body):
+    """A plain-text mail addressed with the MAIL_* settings every job is given."""
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = f"{os.environ.get('MAIL_FROM_NAME','Firefly')} <{os.environ['MAIL_FROM_ADDRESS']}>"
     msg["To"] = os.environ["MAIL_DESTINATION"]
     msg.set_content(body)
+    return msg
+
+
+def send_message(msg):
+    """Send a prepared mail, attachments and all, through the MAIL_* server.
+
+    STARTTLS verifies the server certificate unless MAIL_ENCRYPTION is set to anything
+    but "tls". Failures raise; a job that has to report something should not end quietly
+    when the report cannot go out.
+    """
     with smtplib.SMTP(os.environ["MAIL_HOST"], int(os.environ.get("MAIL_PORT", "587")), timeout=30) as sm:
         if os.environ.get("MAIL_ENCRYPTION", "tls") == "tls":
             sm.starttls(context=ssl.create_default_context())
         sm.login(os.environ["MAIL_USERNAME"], os.environ["MAIL_PASSWORD"])
         sm.send_message(msg)
+
+
+def send_mail(subject, body):
+    """Send a plain-text mail; see send_message()."""
+    send_message(new_message(subject, body))
 
 
 def report(subject, body):

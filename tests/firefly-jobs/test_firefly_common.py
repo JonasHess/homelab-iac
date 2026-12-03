@@ -198,6 +198,15 @@ class TestSendMail:
         conn, _ = smtp[0]
         assert conn.port == 25 and conn.tls is None
 
+    def test_a_prepared_message_keeps_its_attachments_and_tls(self, smtp):
+        msg = fc.new_message("Firefly digest", "body\n")
+        msg.add_attachment(b"{}", maintype="application", subtype="json", filename="reset.json")
+        fc.send_message(msg)
+        conn, sent = smtp[0]
+        assert isinstance(conn.tls, ssl.SSLContext) and conn.tls.verify_mode == ssl.CERT_REQUIRED
+        assert [a.get_filename() for a in sent.iter_attachments()] == ["reset.json"]
+        assert sent["To"] == "owner@example.org"
+
 
 class TestReport:
     def test_without_a_mail_host_it_only_says_so(self, smtp, monkeypatch, capsys):

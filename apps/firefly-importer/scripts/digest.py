@@ -1,7 +1,6 @@
-import json, os, re, ssl, smtplib, urllib.request, datetime
-from email.message import EmailMessage
+import json, os, re, ssl, urllib.request, datetime
 
-from firefly_common import api, fetch_all
+from firefly_common import api, fetch_all, new_message, send_message
 
 STALE = int(os.environ.get("DIGEST_STALE_DAYS", "3"))      # absolute floor
 CAP   = int(os.environ.get("DIGEST_STALE_MAX_DAYS", "60"))  # absolute ceiling
@@ -444,24 +443,14 @@ if not bits and not ALWAYS:
     heartbeat()
     raise SystemExit(0)
 
-msg = EmailMessage()
-msg["Subject"] = subject
-msg["From"]    = f"{os.environ.get('MAIL_FROM_NAME','Firefly')} <{os.environ['MAIL_FROM_ADDRESS']}>"
-msg["To"]      = os.environ["MAIL_DESTINATION"]
-msg.set_content("\n".join(lines))
+msg = new_message(subject, "\n".join(lines))
 # Only alongside the instructions that tell you to upload them. Attached to every
 # digest they would be noise, and on a healthy night there is nothing to re-authorise.
 if expiring or run_consent_expired:
     for name, blob in resets:
         msg.add_attachment(blob, maintype="application", subtype="json", filename=name)
 
-# Not firefly_common.send_mail: this mail can carry attachments, and its STARTTLS uses
-# smtplib's default context, which does not verify the server certificate.
-with smtplib.SMTP(os.environ["MAIL_HOST"], int(os.environ.get("MAIL_PORT", "587")), timeout=30) as s:
-    if os.environ.get("MAIL_ENCRYPTION", "tls") == "tls":
-        s.starttls()
-    s.login(os.environ["MAIL_USERNAME"], os.environ["MAIL_PASSWORD"])
-    s.send_message(msg)
+send_message(msg)
 print(subject)
 print()
 print("\n".join(lines))
