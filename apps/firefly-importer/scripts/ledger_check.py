@@ -1,8 +1,8 @@
-import datetime, json, os, re, smtplib, ssl, urllib.request
+import datetime, json, os, re
 from collections import defaultdict
-from email.message import EmailMessage
 
-from firefly_common import carries_own_iban, compact, own_ibans as read_own_ibans, payee_key
+from firefly_common import (api, carries_own_iban, compact, dedupe, fetch_all,
+                            own_ibans as read_own_ibans, payee_key, report)
 
 # Three read-only checks over a window of the ledger. Each one exists because it has
 # already caught real money: mis-booked own-account transfers, re-imported duplicates,
@@ -10,21 +10,6 @@ from firefly_common import carries_own_iban, compact, own_ibans as read_own_iban
 #
 # Nothing here writes. That is deliberate - the point is to be safe enough to run
 # nightly and quiet enough that a mail always means something.
-
-
-def dedupe(groups):
-    """Drop repeated groups.
-
-    The paginated transaction listing returns a group sitting on a page boundary on
-    two consecutive pages, which would double-count every amount derived from it.
-    """
-    seen, out = set(), []
-    for g in groups:
-        if g["id"] in seen:
-            continue
-        seen.add(g["id"])
-        out.append(g)
-    return out
 
 
 def splits(groups):
@@ -171,29 +156,6 @@ def duplicate_payees(payees, ignore_ids=(), own_ibans=(), has_bookings=None):
     return out
 
 
-def api(path):
-    base = os.environ["FIREFLY_III_URL"].rstrip("/")
-    token = os.environ["FIREFLY_III_ACCESS_TOKEN"]
-    req = urllib.request.Request(
-        base + path,
-        headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
-
-
-def send_mail(subject, body):
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = f"{os.environ.get('MAIL_FROM_NAME','Firefly')} <{os.environ['MAIL_FROM_ADDRESS']}>"
-    msg["To"] = os.environ["MAIL_DESTINATION"]
-    msg.set_content(body)
-    with smtplib.SMTP(os.environ["MAIL_HOST"], int(os.environ.get("MAIL_PORT", "587")), timeout=30) as sm:
-        if os.environ.get("MAIL_ENCRYPTION", "tls") == "tls":
-            sm.starttls(context=ssl.create_default_context())
-        sm.login(os.environ["MAIL_USERNAME"], os.environ["MAIL_PASSWORD"])
-        sm.send_message(msg)
-
-
 def main():
     window = int(os.environ.get("LEDGER_CHECK_WINDOW_DAYS", "90"))
     loan_payees = {str(p) for p in json.loads(os.environ.get("LEDGER_CHECK_LOAN_PAYEES", "[]"))}
@@ -202,27 +164,14 @@ def main():
     own_ibans = read_own_ibans(a for kind in ("asset", "liabilities")
                                for a in api(f"/api/v1/accounts?type={kind}&limit=200")["data"])
 
-    payees = []
-    for kind in ("revenue", "expense"):
-        page = 1
-        while True:
-            d = api(f"/api/v1/accounts?type={kind}&limit=400&page={page}")
-            payees += [(a["id"], kind, a["attributes"]["name"]) for a in d["data"]]
-            if page >= max(1, d["meta"]["pagination"]["total_pages"]):
-                break
-            page += 1
+    payees = [(a["id"], kind, a["attributes"]["name"])
+              for kind in ("revenue", "expense")
+              for a in fetch_all(f"/api/v1/accounts?type={kind}&limit=400")]
 
     today = datetime.date.today()
     since = (today - datetime.timedelta(days=window)).isoformat()
-    groups, page = [], 1
-    while True:
-        d = api(f"/api/v1/transactions?start={since}&end={today.isoformat()}"
-                f"&limit=500&page={page}")
-        groups.extend(d["data"])
-        if page >= d["meta"]["pagination"]["total_pages"]:
-            break
-        page += 1
-    groups = dedupe(groups)
+    groups = dedupe(fetch_all(f"/api/v1/transactions?start={since}&end={today.isoformat()}"
+                              f"&limit=500"))
 
     settled_by = (today - datetime.timedelta(days=UNLINKED_GRACE_DAYS)).isoformat()
     unlinked = unlinked_transfers(groups, own_ibans, loan_payees, settled_by)
@@ -273,11 +222,7 @@ def main():
     if uncat:    bits.append(f"{len(uncat)} uncategorised")
     if dup_payees: bits.append(f"{len(dup_payees)} duplicate payees")
 
-    if not os.environ.get("MAIL_HOST"):
-        print("no MAIL_HOST configured - not mailing")
-    else:
-        send_mail("Firefly ledger check: " + ", ".join(bits), body)
-        print("mail sent")
+    report("Firefly ledger check: " + ", ".join(bits), body)
     return 0
 
 

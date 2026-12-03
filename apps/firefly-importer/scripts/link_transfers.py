@@ -1,6 +1,7 @@
-import datetime, json, os, re, smtplib, ssl, urllib.error, urllib.request
+import datetime, json, os, re, urllib.error
 from collections import defaultdict
-from email.message import EmailMessage
+
+from firefly_common import IBAN, api, cents, compact, dedupe, fetch_all, report
 
 # A move between two of your own accounts is reported by both banks, and neither knows
 # about the other. One side arrives as a withdrawal to a payee that is really your own
@@ -19,27 +20,8 @@ from email.message import EmailMessage
 # Amounts compared in integer cents: the pairing guard is "both halves are the same
 # amount", and float equality cannot carry that.
 
-def cents(s):
-    return int(round(float(s) * 100))
-
-
 def amount(c):
     return f"{c / 100:,.2f}"
-
-
-def dedupe(groups):
-    """Drop repeated groups.
-
-    The paginated listing returns a group sitting on a page boundary twice, which here
-    would offer the same half for pairing two times over.
-    """
-    seen, out = set(), []
-    for g in groups:
-        if g["id"] in seen:
-            continue
-        seen.add(g["id"])
-        out.append(g)
-    return out
 
 
 def own_account_in(name, own_by_iban):
@@ -50,7 +32,7 @@ def own_account_in(name, own_by_iban):
     held in the payee's own iban field. Punctuation is dropped before matching because
     the bank's spacing is not stable.
     """
-    digits = re.sub(r"[^A-Z0-9]", "", (name or "").upper())
+    digits = compact(name)
     for iban, acct in own_by_iban.items():
         if iban and iban in digits:
             return acct
@@ -341,19 +323,6 @@ def convert_payload(conv):
     }]}
 
 
-def api(path, method="GET", payload=None):
-    base = os.environ["FIREFLY_III_URL"].rstrip("/")
-    token = os.environ["FIREFLY_III_ACCESS_TOKEN"]
-    data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(
-        base + path, data=data, method=method,
-        headers={"Authorization": "Bearer " + token, "Accept": "application/json",
-                 "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        body = r.read()
-        return json.loads(body) if body else {}
-
-
 def transfer_payload(pair):
     """Turn the surviving deposit into the transfer it always was.
 
@@ -391,19 +360,6 @@ def mail_subject(done, refusals, dry_run):
     return "Firefly transfer join: " + ", ".join(bits)
 
 
-def send_mail(subject, body):
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = f"{os.environ.get('MAIL_FROM_NAME','Firefly')} <{os.environ['MAIL_FROM_ADDRESS']}>"
-    msg["To"] = os.environ["MAIL_DESTINATION"]
-    msg.set_content(body)
-    with smtplib.SMTP(os.environ["MAIL_HOST"], int(os.environ.get("MAIL_PORT", "587")), timeout=30) as sm:
-        if os.environ.get("MAIL_ENCRYPTION", "tls") == "tls":
-            sm.starttls(context=ssl.create_default_context())
-        sm.login(os.environ["MAIL_USERNAME"], os.environ["MAIL_PASSWORD"])
-        sm.send_message(msg)
-
-
 def main():
     window  = int(os.environ.get("LINK_TRANSFERS_WINDOW_DAYS", "90"))
     dry_run = os.environ.get("LINK_TRANSFERS_DRY_RUN", "false").lower() == "true"
@@ -413,7 +369,7 @@ def main():
         for a in api(f"/api/v1/accounts?type={kind}&limit=200")["data"]:
             names[a["id"]] = a["attributes"]["name"]
             account_numbers[a["id"]] = a["attributes"].get("account_number") or ""
-            iban = re.sub(r"[^A-Z0-9]", "", (a["attributes"].get("iban") or "").upper())
+            iban = compact(a["attributes"].get("iban"))
             if iban:
                 own_by_iban[iban] = {"id": a["id"], "name": a["attributes"]["name"]}
 
@@ -428,8 +384,8 @@ def main():
             config_errors.append(f"soleSourceAccounts: {aid} is not an asset or liability "
                                  f"account here")
             continue
-        key = re.sub(r"[^A-Z0-9]", "", account_numbers[aid].upper())
-        if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", key):
+        key = compact(account_numbers[aid])
+        if not IBAN.fullmatch(key):
             config_errors.append(f"soleSourceAccounts: account {aid} has no IBAN in its "
                                  f"account number field")
             continue
@@ -442,15 +398,8 @@ def main():
 
     today = datetime.date.today()
     since = (today - datetime.timedelta(days=window)).isoformat()
-    groups, page = [], 1
-    while True:
-        d = api(f"/api/v1/transactions?start={since}&end={today.isoformat()}"
-                f"&limit=500&page={page}")
-        groups.extend(d["data"])
-        if page >= max(1, d["meta"]["pagination"]["total_pages"]):
-            break
-        page += 1
-    groups = dedupe(groups)
+    groups = dedupe(fetch_all(f"/api/v1/transactions?start={since}&end={today.isoformat()}"
+                              f"&limit=500"))
 
     # Duplicate halves first: left in place, a shared account's second deposit of the
     # day makes the ordinary pairing refuse the genuine one as ambiguous.
@@ -565,11 +514,7 @@ def main():
     if refusals:
         body += "Needs attention:\n" + "".join(f"  - {l}\n" for l in refusals) + "\n"
 
-    if not os.environ.get("MAIL_HOST"):
-        print("no MAIL_HOST configured - not mailing")
-    else:
-        send_mail(subject, body)
-        print("mail sent")
+    report(subject, body)
     return 1 if refusals else 0
 
 

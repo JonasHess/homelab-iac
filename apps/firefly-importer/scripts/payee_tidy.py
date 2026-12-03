@@ -1,6 +1,7 @@
-import datetime, json, os, re, sys, urllib.error, urllib.request
+import datetime, json, os, re, sys, urllib.error
 
-from firefly_common import IBAN_SUFFIX, carries_own_iban, own_ibans as read_own_ibans, payee_key
+from firefly_common import (IBAN_SUFFIX, api, carries_own_iban, fetch_all,
+                            own_ibans as read_own_ibans, payee_key)
 
 # Keeps one payee per merchant on withdrawals. Two things split a merchant otherwise:
 #
@@ -169,38 +170,16 @@ def payload(change):
             "transactions": [{"transaction_journal_id": change["journal"], **target}]}
 
 
-def api(path, method="GET", body=None):
-    base = os.environ["FIREFLY_III_URL"].rstrip("/")
-    req = urllib.request.Request(base + path, method=method,
-                                 data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Authorization": f"Bearer {os.environ['FIREFLY_III_ACCESS_TOKEN']}",
-                                          "Accept": "application/json", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        raw = r.read()
-    return json.loads(raw) if raw else None
-
-
 def main():
     window = int(os.environ.get("PAYEE_TIDY_WINDOW_DAYS", "90"))
     dry_run = os.environ.get("PAYEE_TIDY_DRY_RUN", "false").lower() == "true"
     ignore_ids = json.loads(os.environ.get("PAYEE_TIDY_IGNORE_IDS") or "[]")
     today = datetime.date.today()
     since = (today - datetime.timedelta(days=window)).isoformat()
-    groups, page = [], 1
-    while True:
-        d = api(f"/api/v1/transactions?type=withdrawal&start={since}&end={today.isoformat()}"
-                f"&limit=500&page={page}")
-        groups.extend(d["data"])
-        if page >= max(1, d["meta"]["pagination"]["total_pages"]):
-            break
-        page += 1
-    payees, page = {}, 1
-    while True:
-        d = api(f"/api/v1/accounts?type=expense&limit=500&page={page}")
-        payees.update({a["id"]: a["attributes"]["name"] for a in d["data"]})
-        if page >= max(1, d["meta"]["pagination"]["total_pages"]):
-            break
-        page += 1
+    groups = fetch_all(f"/api/v1/transactions?type=withdrawal&start={since}&end={today.isoformat()}"
+                       f"&limit=500")
+    payees = {a["id"]: a["attributes"]["name"]
+              for a in fetch_all("/api/v1/accounts?type=expense&limit=500")}
     own = read_own_ibans(a for kind in ("asset", "liabilities")
                          for a in api(f"/api/v1/accounts?type={kind}&limit=500")["data"])
     changes = plan(groups, payees, ignore_ids, own)

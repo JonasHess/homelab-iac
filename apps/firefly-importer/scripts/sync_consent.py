@@ -1,5 +1,6 @@
-import datetime, json, os, shutil, smtplib, ssl
-from email.message import EmailMessage
+import datetime, json, os, shutil
+
+from firefly_common import report
 
 # A bank consent is restored interactively: somebody completes the bank's SCA in the
 # importer's web wizard, and the wizard records the resulting authorisation in its own
@@ -151,19 +152,6 @@ def apply_update(import_dir, upd, today):
     os.replace(tmp, path)
 
 
-def send_mail(subject, body):
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = f"{os.environ.get('MAIL_FROM_NAME','Firefly')} <{os.environ['MAIL_FROM_ADDRESS']}>"
-    msg["To"] = os.environ["MAIL_DESTINATION"]
-    msg.set_content(body)
-    with smtplib.SMTP(os.environ["MAIL_HOST"], int(os.environ.get("MAIL_PORT", "587")), timeout=30) as sm:
-        if os.environ.get("MAIL_ENCRYPTION", "tls") == "tls":
-            sm.starttls(context=ssl.create_default_context())
-        sm.login(os.environ["MAIL_USERNAME"], os.environ["MAIL_PASSWORD"])
-        sm.send_message(msg)
-
-
 def main():
     import_dir = os.environ.get("SYNC_CONSENT_IMPORT_DIR", "/import")
     jobs_dir   = os.environ.get("SYNC_CONSENT_JOBS_DIR", "/import-jobs")
@@ -213,11 +201,7 @@ def main():
                  "using the old authorisation:\n"
                  + "".join(f"  - {l}\n" for l in refusals) + "\n")
 
-    if not os.environ.get("MAIL_HOST"):
-        print("no MAIL_HOST configured - not mailing")
-    else:
-        send_mail("Firefly bank consent sync: " + ", ".join(bits), body)
-        print("mail sent")
+    report("Firefly bank consent sync: " + ", ".join(bits), body)
     return 1 if refusals else 0
 
 

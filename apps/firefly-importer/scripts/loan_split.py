@@ -1,5 +1,6 @@
-import datetime, json, os, re, smtplib, ssl, urllib.error, urllib.request
-from email.message import EmailMessage
+import datetime, json, os, re, urllib.error
+
+from firefly_common import api, cents, fetch_all, report
 
 # Amounts are compared in integer cents throughout. The guard that makes this job
 # safe is "the two legs sum to the lump exactly", and float arithmetic cannot
@@ -8,10 +9,6 @@ from email.message import EmailMessage
 def cents_de(s):
     """German-formatted amount ("1.234,56") to integer cents."""
     return int(round(float(s.replace(".", "").replace(",", ".")) * 100))
-
-def cents(s):
-    """API-formatted amount ("1234.56") to integer cents."""
-    return int(round(float(s) * 100))
 
 def amount(c):
     """Integer cents back to the string the API expects."""
@@ -78,18 +75,6 @@ def plan(groups, by_payee):
                         "external_id": s.get("external_id") or ""})
     return actions, problems
 
-def api(path, method="GET", payload=None):
-    base = os.environ["FIREFLY_III_URL"].rstrip("/")
-    token = os.environ["FIREFLY_III_ACCESS_TOKEN"]
-    body = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(
-        base + path, data=body, method=method,
-        headers={"Authorization": "Bearer " + token,
-                 "Accept": "application/json",
-                 "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r) if r.status != 204 else {}
-
 def label_loans(loans, account_names):
     """Each loan with a label: the configured one, else the liability account's name in
     Firefly, so the configuration can do without naming the property or the lender."""
@@ -140,18 +125,6 @@ def mail_subject(done, problems, skipped):
     return "Firefly loan splits: " + ", ".join(bits)
 
 
-def send_mail(subject, body):
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = f"{os.environ.get('MAIL_FROM_NAME','Firefly')} <{os.environ['MAIL_FROM_ADDRESS']}>"
-    msg["To"] = os.environ["MAIL_DESTINATION"]
-    msg.set_content(body)
-    with smtplib.SMTP(os.environ["MAIL_HOST"], int(os.environ.get("MAIL_PORT", "587")), timeout=30) as sm:
-        if os.environ.get("MAIL_ENCRYPTION", "tls") == "tls":
-            sm.starttls(context=ssl.create_default_context())
-        sm.login(os.environ["MAIL_USERNAME"], os.environ["MAIL_PASSWORD"])
-        sm.send_message(msg)
-
 def main():
     names    = {a["id"]: a["attributes"]["name"]
                 for a in api("/api/v1/accounts?type=liabilities&limit=200")["data"]}
@@ -162,14 +135,8 @@ def main():
 
     today = datetime.date.today()
     since = (today - datetime.timedelta(days=lookback)).isoformat()
-    groups, page = [], 1
-    while True:
-        d = api(f"/api/v1/transactions?start={since}&end={today.isoformat()}"
-                f"&type=withdrawal&limit=500&page={page}")
-        groups.extend(d["data"])
-        if page >= d["meta"]["pagination"]["total_pages"]:
-            break
-        page += 1
+    groups = fetch_all(f"/api/v1/transactions?start={since}&end={today.isoformat()}"
+                       f"&type=withdrawal&limit=500")
 
     actions, problems = plan(groups, by_payee)
     done, skipped = [], []
@@ -212,11 +179,7 @@ def main():
     if skipped:  body += "Dry run, not written:\n" + "".join(f"  - {l}\n" for l in skipped) + "\n"
     if problems: body += "Needs attention:\n"      + "".join(f"  - {l}\n" for l in problems) + "\n"
 
-    if not os.environ.get("MAIL_HOST"):
-        print("no MAIL_HOST configured - not mailing")
-    else:
-        send_mail(subject, body)
-        print("mail sent")
+    report(subject, body)
     return 1 if problems else 0
 
 if __name__ == "__main__":

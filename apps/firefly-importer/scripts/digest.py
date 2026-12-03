@@ -1,8 +1,8 @@
 import json, os, re, ssl, smtplib, urllib.request, datetime
 from email.message import EmailMessage
 
-BASE  = os.environ["FIREFLY_III_URL"].rstrip("/")
-TOKEN = os.environ["FIREFLY_III_ACCESS_TOKEN"]
+from firefly_common import api, fetch_all
+
 STALE = int(os.environ.get("DIGEST_STALE_DAYS", "3"))      # absolute floor
 CAP   = int(os.environ.get("DIGEST_STALE_MAX_DAYS", "60"))  # absolute ceiling
 MARGIN= float(os.environ.get("DIGEST_STALE_MARGIN", "1.25")) # slack on the record
@@ -25,13 +25,6 @@ LIMITS = {str(k): int(v) for k, v in json.loads(os.environ.get("DIGEST_STALE_LIM
 EXPECT_ZERO = {str(i) for i in json.loads(os.environ.get("DIGEST_EXPECT_ZERO", "[]"))}
 ALWAYS = os.environ.get("DIGEST_ALWAYS_SEND", "false").lower() == "true"
 WINDOW= int(os.environ.get("DIGEST_WINDOW_HOURS", "24"))
-
-def api(path):
-    req = urllib.request.Request(
-        BASE + path,
-        headers={"Authorization": "Bearer " + TOKEN, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
 
 def heartbeat():
     """Tell the dead man's switch this run finished.
@@ -56,17 +49,11 @@ since = today - datetime.timedelta(days=max(1, WINDOW // 24))
 
 # New transactions in the window, counted per asset account.
 fresh = {}
-page = 1
-while True:
-    d = api(f"/api/v1/transactions?start={since}&end={today}&limit=500&page={page}")
-    for t in d["data"]:
-        for s in t["attributes"]["transactions"]:
-            for side in ("source", "destination"):
-                if s.get(f"{side}_type") == "Asset account":
-                    fresh[s[f"{side}_name"]] = fresh.get(s[f"{side}_name"], 0) + 1
-    if page >= max(1, d["meta"]["pagination"]["total_pages"]):
-        break
-    page += 1
+for t in fetch_all(f"/api/v1/transactions?start={since}&end={today}&limit=500"):
+    for s in t["attributes"]["transactions"]:
+        for side in ("source", "destination"):
+            if s.get(f"{side}_type") == "Asset account":
+                fresh[s[f"{side}_name"]] = fresh.get(s[f"{side}_name"], 0) + 1
 
 # A fixed "silent for N days" rule is useless here: the giro accounts see
 # traffic daily, the rental accounts once a month, SpaceX never. So each
@@ -468,6 +455,8 @@ if expiring or run_consent_expired:
     for name, blob in resets:
         msg.add_attachment(blob, maintype="application", subtype="json", filename=name)
 
+# Not firefly_common.send_mail: this mail can carry attachments, and its STARTTLS uses
+# smtplib's default context, which does not verify the server certificate.
 with smtplib.SMTP(os.environ["MAIL_HOST"], int(os.environ.get("MAIL_PORT", "587")), timeout=30) as s:
     if os.environ.get("MAIL_ENCRYPTION", "tls") == "tls":
         s.starttls()

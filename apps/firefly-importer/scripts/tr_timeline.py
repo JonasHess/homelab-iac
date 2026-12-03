@@ -1,8 +1,7 @@
-import collections, datetime, json, os, pathlib, re, smtplib, ssl, subprocess, sys, time
-import urllib.error, urllib.parse, urllib.request
-from email.message import EmailMessage
+import collections, datetime, json, os, pathlib, re, subprocess, sys, time
+import urllib.error
 
-from firefly_common import own_ibans as read_own_ibans
+from firefly_common import api, fetch_all, own_ibans as read_own_ibans, report as mail_report
 
 # Books Trade Republic transactions into Firefly III from the broker's timeline - the
 # raw event list pytr writes with `export_transactions` (all_events.json). Runs nightly
@@ -301,38 +300,19 @@ def plan_posts(events, existing_ids, since, cash, depot, asset_accounts=None, na
     return posts, odd
 
 
-def api(path, method="GET", payload=None, params=None):
-    base = os.environ["FIREFLY_III_URL"].rstrip("/")
-    q = "?" + urllib.parse.urlencode(params) if params else ""
-    req = urllib.request.Request(
-        base + path + q, method=method,
-        data=json.dumps(payload).encode() if payload is not None else None,
-        headers={"Authorization": f"Bearer {os.environ['FIREFLY_III_ACCESS_TOKEN']}",
-                 "Accept": "application/vnd.api+json", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        raw = r.read()
-    return json.loads(raw) if raw else None
-
-
 def existing_external_ids(accounts, since):
+    params = {"limit": 500}
+    if since:
+        # Firefly insists on an end date after the start; a week ahead also covers rows
+        # the broker dates a day or two forward.
+        end = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
+        params.update(start=since, end=end)
     ids = set()
     for acct in accounts:
-        page = 1
-        while True:
-            params = {"limit": 500, "page": page}
-            if since:
-                # Firefly insists on an end date after the start; a week ahead also
-                # covers rows the broker dates a day or two forward.
-                end = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
-                params.update(start=since, end=end)
-            d = api(f"/api/v1/accounts/{acct}/transactions", params=params)
-            for g in d["data"]:
-                for s in g["attributes"]["transactions"]:
-                    if s.get("external_id"):
-                        ids.add(s["external_id"])
-            if page >= max(1, d["meta"]["pagination"]["total_pages"]):
-                break
-            page += 1
+        for g in fetch_all(f"/api/v1/accounts/{acct}/transactions", params=params):
+            for s in g["attributes"]["transactions"]:
+                if s.get("external_id"):
+                    ids.add(s["external_id"])
     return ids
 
 
@@ -397,19 +377,6 @@ def fetch_events(workdir, days):
         return json.load(fh)
 
 
-def send_mail(subject, body):
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = f"{os.environ.get('MAIL_FROM_NAME','Firefly')} <{os.environ['MAIL_FROM_ADDRESS']}>"
-    msg["To"] = os.environ["MAIL_DESTINATION"]
-    msg.set_content(body)
-    with smtplib.SMTP(os.environ["MAIL_HOST"], int(os.environ.get("MAIL_PORT", "587")), timeout=30) as sm:
-        if os.environ.get("MAIL_ENCRYPTION", "tls") == "tls":
-            sm.starttls(context=ssl.create_default_context())
-        sm.login(os.environ["MAIL_USERNAME"], os.environ["MAIL_PASSWORD"])
-        sm.send_message(msg)
-
-
 def subject(text, label=""):
     """Mail subject; label names the TR account when more than one is imported."""
     return f"Firefly TR import ({label}): {text}" if label else f"Firefly TR import: {text}"
@@ -417,10 +384,7 @@ def subject(text, label=""):
 
 def report(subject, body):
     print(body)
-    if os.environ.get("MAIL_HOST"):
-        send_mail(subject, body)
-    else:
-        print("no MAIL_HOST configured - not mailing")
+    mail_report(subject, body)
 
 
 def main():
