@@ -1,0 +1,70 @@
+# Unit tests for CronJobStale (rule in apps/prometheus/templates/custom-evaluations.yaml).
+#
+# Kept apart from custom-evaluations.test.yaml for the evaluation interval alone: the rule
+# looks back 35 days, so every case simulates more than a month, and evaluating that once a
+# minute takes promtool minutes. An hourly evaluation is ample for a rule measured in days.
+rule_files:
+  - .rendered/prometheus.yaml
+
+evaluation_interval: 1h
+
+tests:
+  # kube-state-metrics timestamps are seconds since epoch, and promtool's clock starts at
+  # 0, so a series stepping 86400 per day is a daily job whose runs land on time.
+  - interval: 1d
+    name: CronJobStale fires when a daily job stops succeeding
+    input_series:
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="jobs", cronjob="nightly"}'
+        values: '0+86400x30 2592000x10'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="jobs", cronjob="nightly"}'
+        values: '0+86400x30 2592000x10'
+      - series: 'kube_cronjob_spec_suspend{namespace="jobs", cronjob="nightly"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 32d
+        alertname: CronJobStale
+        exp_alerts: []          # 2 days quiet: within twice the daily interval
+      - eval_time: 35d
+        alertname: CronJobStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: jobs
+              cronjob: nightly
+            exp_annotations:
+              summary: "CronJob jobs/nightly has not succeeded for 5d 0h 0m 0s"
+              description: |
+                jobs/nightly last succeeded 5d 0h 0m 0s ago, more than twice its usual
+                interval, which is taken from how often it ran in the last 35 days. A
+                failing run raises KubeJobFailed; this catches the quiet case, a job
+                that no longer runs at all. Check that the CronJob still exists and is
+                not suspended by accident, its schedule, and the job history.
+
+  - interval: 1d
+    name: CronJobStale stays silent for a suspended job
+    input_series:
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="jobs", cronjob="nightly"}'
+        values: '0+86400x30 2592000x10'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="jobs", cronjob="nightly"}'
+        values: '0+86400x30 2592000x10'
+      - series: 'kube_cronjob_spec_suspend{namespace="jobs", cronjob="nightly"}'
+        values: '0x30 1x10'
+    alert_rule_test:
+      - eval_time: 38d
+        alertname: CronJobStale
+        exp_alerts: []
+
+  - interval: 1d
+    name: CronJobStale gives a monthly job a monthly allowance
+    input_series:
+      # One run on day 0, one on day 30: two runs in 35 days.
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="jobs", cronjob="monthly"}'
+        values: '0x29 2592000x20'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="jobs", cronjob="monthly"}'
+        values: '0x29 2592000x20'
+      - series: 'kube_cronjob_spec_suspend{namespace="jobs", cronjob="monthly"}'
+        values: '0x49'
+    alert_rule_test:
+      - eval_time: 45d
+        alertname: CronJobStale
+        exp_alerts: []          # 15 days since the last run is normal for this job

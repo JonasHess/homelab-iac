@@ -121,6 +121,36 @@ spec:
       labels:
         severity: warning
     {{- end }}
+    {{- /* A failing CronJob run raises KubeJobFailed; a CronJob that stops running at
+           all - suspended by accident, a broken schedule, a rollout that dropped it -
+           raises nothing, and the Firefly jobs only mail when they have something to
+           report, so silence looks like health. This compares each CronJob's last
+           success with its own rhythm: how often it was scheduled in the last 35 days.
+           kube_cronjob_next_schedule_time would be the obvious measure but is not
+           usable here: kube-state-metrics reports it an hour after the last run for
+           daily schedules. Series are summed and maxed per CronJob because a restart of
+           kube-state-metrics starts new series (new pod label) for the same CronJob, and
+           read with last_over_time so a scrape gap does not reset the "for" timer. A
+           CronJob new within 35 days counts few runs and so gets a generous allowance;
+           Prometheus must keep at least 35 days of history for the window to hold. */}}
+    - alert: CronJobStale
+      annotations:
+        summary: "CronJob {{ `{{ $labels.namespace }}/{{ $labels.cronjob }}` }} has not succeeded for {{ `{{ $value | humanizeDuration }}` }}"
+        description: |
+          {{ `{{ $labels.namespace }}/{{ $labels.cronjob }}` }} last succeeded {{ `{{ $value | humanizeDuration }}` }} ago, more than twice its usual
+          interval, which is taken from how often it ran in the last 35 days. A
+          failing run raises KubeJobFailed; this catches the quiet case, a job
+          that no longer runs at all. Check that the CronJob still exists and is
+          not suspended by accident, its schedule, and the job history.
+      expr: |
+        (time() - max by (namespace, cronjob) (last_over_time(kube_cronjob_status_last_successful_time[1d])))
+          > (2 * 35 * 86400
+             / clamp_min(sum by (namespace, cronjob) (changes(kube_cronjob_status_last_schedule_time[35d])), 1)
+             + 3600)
+        unless on (namespace, cronjob) (max by (namespace, cronjob) (last_over_time(kube_cronjob_spec_suspend[1d])) == 1)
+      for: 1h
+      labels:
+        severity: warning
     - alert: NoZFSMetrics
       annotations:
         summary: "No ZFS metrics found"
