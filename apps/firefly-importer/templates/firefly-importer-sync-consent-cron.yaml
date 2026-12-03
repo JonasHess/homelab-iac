@@ -1,4 +1,3 @@
-{{- if .Values.syncConsent.enabled }}
 {{- /*
   Carries a freshly authorised bank consent from the web wizard into the configuration
   the nightly import actually reads.
@@ -16,79 +15,45 @@
   decision, and on the wizard's mapping form every account carries the same holder
   name, so a misclick there is both easy and invisible.
 */ -}}
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: firefly-importer-sync-consent-script
-  namespace: {{ .Release.Namespace }}
-data:
-  sync_consent.py: |
-{{ .Files.Get "scripts/sync_consent.py" | indent 4 }}
-  firefly_common.py: |
-{{ .Files.Get "scripts/firefly_common.py" | indent 4 }}
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: firefly-importer-sync-consent
-  namespace: {{ .Release.Namespace }}
-  labels:
-    app: firefly-importer-sync-consent
-    component: sync-consent
-spec:
-  # Must sit before the auto-import: carrying the consent afterwards wastes a night.
-  schedule: {{ .Values.syncConsent.schedule | quote }}
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 7
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 1
-      activeDeadlineSeconds: 300
-      template:
-        metadata:
-          labels:
-            app: firefly-importer-sync-consent
-            component: sync-consent
-        spec:
-          restartPolicy: OnFailure
-          containers:
-            - name: sync-consent
-              image: {{ .Values.syncConsent.image | quote }}
-              envFrom:
-                # Only for the mail credentials. This job never calls Firefly III.
-                - configMapRef:
-                    name: firefly-importer-config
-                - secretRef:
-                    name: firefly-importer-secret
-              env:
-                - name: SYNC_CONSENT_IMPORT_DIR
-                  value: /import
-                - name: SYNC_CONSENT_JOBS_DIR
-                  value: /import-jobs
-                - name: SYNC_CONSENT_DRY_RUN
-                  value: {{ .Values.syncConsent.dryRun | quote }}
-              command: ["python3", "/script/sync_consent.py"]
-              volumeMounts:
-                - name: script
-                  mountPath: /script
-                # Writable: this is the one job that changes an import configuration.
-                - name: import
-                  mountPath: /import
-                # The wizard's own job files. Read-only - they belong to the importer,
-                # and this job has no business editing them.
-                - name: import-jobs
-                  mountPath: /import-jobs
-                  readOnly: true
-          volumes:
-            - name: script
-              configMap:
-                name: firefly-importer-sync-consent-script
-            - name: import
-              persistentVolumeClaim:
-                claimName: {{ .Values.generic.appName }}-import-pvc
-            - name: import-jobs
-              persistentVolumeClaim:
-                claimName: {{ .Values.generic.appName }}-import-jobs-pvc
-                readOnly: true
+{{- define "firefly-importer.sync-consent.env" }}
+- name: SYNC_CONSENT_IMPORT_DIR
+  value: /import
+- name: SYNC_CONSENT_JOBS_DIR
+  value: /import-jobs
+- name: SYNC_CONSENT_DRY_RUN
+  value: {{ .Values.syncConsent.dryRun | quote }}
+{{- end }}
+{{- define "firefly-importer.sync-consent.volumeMounts" }}
+# Writable: this is the one job that changes an import configuration.
+- name: import
+  mountPath: /import
+# The wizard's own job files. Read-only - they belong to the importer,
+# and this job has no business editing them.
+- name: import-jobs
+  mountPath: /import-jobs
+  readOnly: true
+{{- end }}
+{{- define "firefly-importer.sync-consent.volumes" }}
+- name: import
+  persistentVolumeClaim:
+    claimName: {{ .Values.generic.appName }}-import-pvc
+- name: import-jobs
+  persistentVolumeClaim:
+    claimName: {{ .Values.generic.appName }}-import-jobs-pvc
+    readOnly: true
+{{- end }}
+{{- if .Values.syncConsent.enabled }}
+{{- /*
+  syncConsent.schedule must sit before the auto-import: carrying the consent
+  afterwards wastes a night. The shared config and secret are mounted only for the
+  mail credentials; this job never calls Firefly III.
+*/}}
+{{ include "firefly-importer.python-cronjob" (dict
+      "root" .
+      "job" "sync-consent"
+      "values" .Values.syncConsent
+      "activeDeadlineSeconds" 300
+      "env" (include "firefly-importer.sync-consent.env" .)
+      "volumeMounts" (include "firefly-importer.sync-consent.volumeMounts" .)
+      "volumes" (include "firefly-importer.sync-consent.volumes" .)) }}
 {{- end }}

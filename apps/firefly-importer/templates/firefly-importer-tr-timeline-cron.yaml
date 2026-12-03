@@ -22,6 +22,10 @@
   One CronJob per TR account. Each runs on its own pytr session volume, which also holds
   its reminder stamps, so the accounts share nothing but the script and the Firefly token.
 */ -}}
+{{- /*
+  Its own ConfigMap rather than firefly-importer-scripts: that one lives in the release
+  namespace, and a pod can only mount a ConfigMap of its own namespace.
+*/}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

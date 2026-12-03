@@ -17,17 +17,6 @@
 {{- $accounts = list (dict "iban" (required "fints.accounts or fints.iban is required" .Values.fints.iban) "importName" (required "fints.importName is required" .Values.fints.importName)) }}
 {{- end }}
 {{- $install := printf "apk add --quiet --no-cache aqbanking=%s python3 || exit 1" .Values.fints.aqbankingVersion }}
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: firefly-importer-fints-script
-  namespace: {{ .Release.Namespace }}
-data:
-  fints_import.py: |
-{{ .Files.Get "scripts/fints_import.py" | indent 4 }}
-  import-config.json: |
-{{ required "fints.importConfig is required" .Values.fints.importConfig | toPrettyJson | indent 4 }}
----
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -131,7 +120,7 @@ spec:
           volumes:
             - name: script
               configMap:
-                name: firefly-importer-fints-script
+                name: firefly-importer-scripts
             - name: aqbanking
               persistentVolumeClaim:
                 claimName: {{ $.Values.fints.configClaim }}

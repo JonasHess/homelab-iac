@@ -1,0 +1,47 @@
+{{- /*
+  Every job script that runs in the release namespace, in one ConfigMap mounted at
+  /script by each of those jobs. firefly_common.py, which every job but fints
+  imports, ships once beside them. Only enabled jobs contribute, so a disabled job's
+  values are never required.
+
+  The TR timeline job is not served from here: it may run in another namespace, and a
+  pod can only mount a ConfigMap of its own namespace. It keeps its own copy there.
+*/ -}}
+{{- $scripts := dict
+      "digest" "digest.py"
+      "fints" "fints_import.py"
+      "ledgerCheck" "ledger_check.py"
+      "linkTransfers" "link_transfers.py"
+      "loanSplit" "loan_split.py"
+      "payeeTidy" "payee_tidy.py"
+      "syncConsent" "sync_consent.py" }}
+{{- $enabled := list }}
+{{- $common := false }}
+{{- range $key, $file := $scripts }}
+{{- if (index $.Values $key).enabled }}
+{{- $enabled = append $enabled $file }}
+{{- $common = or $common (ne $key "fints") }}
+{{- end }}
+{{- end }}
+{{- if $enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: firefly-importer-scripts
+  namespace: {{ .Release.Namespace }}
+data:
+{{- range $file := $enabled | sortAlpha }}
+  {{ $file }}: |
+{{ $.Files.Get (printf "scripts/%s" $file) | indent 4 }}
+{{- end }}
+{{- if $common }}
+  firefly_common.py: |
+{{ .Files.Get "scripts/firefly_common.py" | indent 4 }}
+{{- end }}
+{{- if .Values.fints.enabled }}
+  # Data, not code: the importer configuration fints_import.py writes next to each
+  # account's CSV every night.
+  import-config.json: |
+{{ required "fints.importConfig is required" .Values.fints.importConfig | toPrettyJson | indent 4 }}
+{{- end }}
+{{- end }}
