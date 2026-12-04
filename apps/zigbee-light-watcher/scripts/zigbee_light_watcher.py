@@ -239,10 +239,11 @@ class Tracker:
                 if i is not item and i["kind"] == kind and abs(i["ts"] - item["ts"]) <= self.adjacent_s]
 
     def _is_group_command(self, group_item):
+        # A group can lose all watched lights (e.g. while they rejoin) after its publish was queued.
         members = self.groups.get(group_item["name"], [])
         copies = {i["name"] for i in self._neighbours(group_item, "bulb")
                   if i["name"] in members and not i["pending"]}
-        return len(copies) >= min(2, len(members))
+        return bool(members) and len(copies) >= min(2, len(members))
 
     def _was_set(self, group_item):
         if group_item["name"] not in self._group_set_at:

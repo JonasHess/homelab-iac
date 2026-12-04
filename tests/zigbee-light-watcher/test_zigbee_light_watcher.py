@@ -339,6 +339,12 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(self.sink.removed, ["bad_decke3"])
         self.assertEqual(self.t.groups["Bad"], ["bad_decke1", "bad_decke2"])
 
+    def test_group_publish_is_ignored_when_its_lights_drop_out_before_processing(self):
+        self.t.on_message("Bad", {"state": "ON"}, 100)
+        self.t.set_lights(["flur_decke"])
+        self.t.process(101)
+        self.assertEqual(self.sink.group_commands, [])
+
     def test_messages_for_a_removed_light_are_ignored(self):
         self.t.begin_read("bad_decke3", 0)
         self.t.set_lights(["bad_decke1", "bad_decke2", "flur_decke"])
