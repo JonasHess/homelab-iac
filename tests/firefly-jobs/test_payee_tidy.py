@@ -180,3 +180,22 @@ class TestPreferred:
         assert pt.preferred({"50": "Stadtwerke Nord GmbH",
                              "51": "Stadtwerke Nord GmbH (DE00100000000000000099)"}) == "50"
 
+
+
+class TestEmptiedSpellings:
+    # The nightly window only shows recent bookings. Every spelling that is not the one
+    # its merchant is kept under is emptied completely, whatever the window holds.
+    def test_every_spelling_but_the_kept_one_is_to_be_emptied(self):
+        payees = {"8": "Imbiss//Musterstadt/DE", "9": "IMBISS//MUSTERSTADT/DE",
+                  "10": "ImbissMusterstadt/DE", "11": "Kiosk Nord"}
+        assert pt.emptied_spellings(payees) == {"9", "10"}
+
+    def test_payees_kept_apart_on_purpose_are_not_emptied(self):
+        payees = {"8": "Imbiss Nord", "9": "IMBISS NORD"}
+        assert pt.emptied_spellings(payees, ignore_ids={"9"}) == set()
+
+    def test_self_payees_are_not_emptied(self):
+        payees = {"30": "Kontoinhaber (DE00100000000000000001)",
+                  "31": "Kontoinhaber (DE00100000000000000002)"}
+        own = {"DE00100000000000000001": "Giro", "DE00100000000000000002": "Depot"}
+        assert pt.emptied_spellings(payees, own_ibans=own) == set()

@@ -132,10 +132,7 @@ def plan(groups, payees=None, ignore_ids=(), own_ibans=()):
                  per-account self-payees and differ only in that IBAN; they are left alone.
     """
     skip = {str(i) for i in ignore_ids}
-    by_key = {}
-    for pid, name in (payees or {}).items():
-        if str(pid) not in skip and not carries_own_iban(name, own_ibans):
-            by_key.setdefault(payee_key(name), {})[pid] = name
+    by_key = spellings(payees, ignore_ids, own_ibans)
     changes, seen = [], set()
     for g in groups:
         txs = g["attributes"]["transactions"]
@@ -163,6 +160,31 @@ def plan(groups, payees=None, ignore_ids=(), own_ibans=()):
     return changes
 
 
+def spellings(payees, ignore_ids=(), own_ibans=()):
+    """payee_key -> {id: name} for the payees that may be merged.
+
+    Payees kept apart on purpose (ignore_ids) and self-payees named after an own IBAN
+    are left out, so they never join a group.
+    """
+    skip = {str(i) for i in ignore_ids}
+    by_key = {}
+    for pid, name in (payees or {}).items():
+        if str(pid) not in skip and not carries_own_iban(name, own_ibans):
+            by_key.setdefault(payee_key(name), {})[pid] = name
+    return by_key
+
+
+def emptied_spellings(payees, ignore_ids=(), own_ibans=()):
+    """Ids of payee accounts that are a second spelling of a merchant kept elsewhere.
+
+    The nightly window only shows recent bookings, so older ones on a second spelling
+    would stay behind and keep the merchant split. These accounts are emptied completely
+    instead; once empty they cost one listing per night.
+    """
+    return {pid for group in spellings(payees, ignore_ids, own_ibans).values() if len(group) > 1
+            for pid in group if pid != preferred(group)}
+
+
 def payload(change):
     target = ({"destination_id": change["payee_id"]} if "payee_id" in change
               else {"destination_name": change["new"]})
@@ -182,6 +204,8 @@ def main():
               for a in fetch_all("/api/v1/accounts?type=expense&limit=500")}
     own = read_own_ibans(a for kind in ("asset", "liabilities")
                          for a in api(f"/api/v1/accounts?type={kind}&limit=500")["data"])
+    groups += [g for pid in sorted(emptied_spellings(payees, ignore_ids, own))
+               for g in fetch_all(f"/api/v1/accounts/{pid}/transactions?type=withdrawal&limit=500")]
     changes = plan(groups, payees, ignore_ids, own)
     print(f"window {since} .. {today}: {len(groups)} withdrawals, {len(changes)} payees to change")
     failed = 0
