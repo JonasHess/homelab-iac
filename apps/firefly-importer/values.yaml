@@ -208,7 +208,7 @@ fints:
   enabled: false
   # Ahead of the 04:00 auto-import, which books what this leaves in /import.
   schedule: "45 3 * * *"
-  image: alpine:3.24
+  image: alpine:3.25
   # Exact apk package version, so a rebuild of the image cannot change the FinTS client.
   aqbankingVersion: "6.8.4-r0"
   # The bank code AqBanking's user was set up with (for its PIN file).
