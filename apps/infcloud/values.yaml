@@ -13,7 +13,7 @@ generic:
     # Pinned upstream InfCloud commit. Bump and the init container re-fetches.
     initContainers:
       - name: fetch-infcloud
-        image: alpine:3.24
+        image: alpine:3.25
         env:
           # renovate: datasource=git-refs depName=https://github.com/Unrud/RadicaleInfCloud branch=master
           - name: INFCLOUD_COMMIT
