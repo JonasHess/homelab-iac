@@ -1,6 +1,6 @@
 generic:
   deployment:
-    image: tomsquest/docker-radicale:3.9.2.0
+    image: tomsquest/docker-radicale:3.9.3.1
     ports:
     - containerPort: 5232
     pvcMounts:
