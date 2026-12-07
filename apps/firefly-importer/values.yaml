@@ -210,7 +210,10 @@ fints:
   schedule: "45 3 * * *"
   image: alpine:3.25
   # Exact apk package version, so a rebuild of the image cannot change the FinTS client.
-  aqbankingVersion: "6.8.4-r0"
+  # It must exist in the Alpine branch of `image`: each branch ships one AqBanking
+  # version, so an image bump needs this moved along. tests/firefly-jobs/
+  # check-fints-packages.sh fails CI (and holds Renovate's auto-merge) until it is.
+  aqbankingVersion: "6.9.2-r0"
   # The bank code AqBanking's user was set up with (for its PIN file).
   blz: ""
   # Accounts to fetch, each {iban, importName, defaultAccount}: importName is the file

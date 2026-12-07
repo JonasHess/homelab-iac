@@ -66,3 +66,6 @@ jobs:
       - name: Run the unit tests
         working-directory: tests/firefly-jobs
         run: python -m pytest -q
+
+      - name: Install the FinTS job's packages in its image
+        run: ./tests/firefly-jobs/check-fints-packages.sh
