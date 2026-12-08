@@ -210,3 +210,20 @@ class TestFiles:
         sc.apply_update(str(tmp_path), {"config": "bank-a.json", "fields": {"created_at": NEW}},
                         datetime.date(2026, 10, 25))
         assert not (tmp_path / "bank-a.json.tmp").exists()
+
+
+class TestMail:
+    # A carry that went through needs no one; only a refusal, or a dry run someone
+    # asked to see, is worth a mail.
+    def test_a_successful_carry_sends_nothing(self):
+        assert sc.mail_subject(done=["carried x"], refusals=[], dry_run=False) is None
+
+    def test_a_refusal_is_mailed(self):
+        assert sc.mail_subject(["carried x"], ["y"], False) == \
+            "Firefly bank consent sync: 1 carried, 1 needing attention"
+
+    def test_a_dry_run_is_mailed(self):
+        assert sc.mail_subject(["would carry x"], [], True) == "Firefly bank consent sync: 1 dry-run"
+
+    def test_nothing_to_do_sends_nothing(self):
+        assert sc.mail_subject([], [], False) is None

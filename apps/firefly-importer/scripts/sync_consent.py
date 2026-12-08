@@ -152,6 +152,20 @@ def apply_update(import_dir, upd, today):
     os.replace(tmp, path)
 
 
+def mail_subject(done, refusals, dry_run):
+    """Subject of the night's mail, or None when there is nothing to tell.
+
+    A carry that went through is only printed to the job log: a mail should mean someone
+    has something to do. Refusals are mailed, and so is a dry run, which exists to be read.
+    """
+    if not refusals and not (done and dry_run):
+        return None
+    bits = []
+    if done:     bits.append(f"{len(done)} dry-run" if dry_run else f"{len(done)} carried")
+    if refusals: bits.append(f"{len(refusals)} needing attention")
+    return "Firefly bank consent sync: " + ", ".join(bits)
+
+
 def main():
     import_dir = os.environ.get("SYNC_CONSENT_IMPORT_DIR", "/import")
     jobs_dir   = os.environ.get("SYNC_CONSENT_JOBS_DIR", "/import-jobs")
@@ -188,9 +202,11 @@ def main():
         print("every Enable Banking configuration already holds its newest authorisation")
         return 0
 
-    bits = []
-    if done:     bits.append(f"{len(done)} carried" if not dry_run else f"{len(done)} dry-run")
-    if refusals: bits.append(f"{len(refusals)} needing attention")
+    subject = mail_subject(done, refusals, dry_run)
+    if not subject:
+        print("nothing needing attention - no mail sent")
+        return 0
+
     body = ""
     if done and dry_run:
         body += "Dry run, nothing written:\n" + "".join(f"  - {l}\n" for l in done) + "\n"
@@ -201,7 +217,7 @@ def main():
                  "using the old authorisation:\n"
                  + "".join(f"  - {l}\n" for l in refusals) + "\n")
 
-    report("Firefly bank consent sync: " + ", ".join(bits), body)
+    report(subject, body)
     return 1 if refusals else 0
 
 
