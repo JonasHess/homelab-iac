@@ -26,7 +26,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: cron
-              image: curlimages/curl:8.23.0
+              image: curlimages/curl:8.24.0
               envFrom:
                 - secretRef:
                     name: firefly-secret
