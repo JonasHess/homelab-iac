@@ -121,6 +121,15 @@ spec:
               value: "Europe/Berlin"
             - name: IMMICH_CONFIG_FILE
               value: "/config/immich-config.json"
+            # The instance is already set up; if the database ever comes back
+            # empty, the welcome page must not let anyone register as admin.
+            - name: IMMICH_ALLOW_SETUP
+              value: "false"
+            # Enables Immich's bundled Content Security Policy. Anything loaded
+            # from a host it does not allow (custom map tiles, embedding in an
+            # iframe) needs a custom helmet file passed here instead of "true".
+            - name: IMMICH_HELMET_FILE
+              value: "true"
           # Gates liveness/readiness until first startup finishes. Immich v3 runs
           # the pgvecto.rs -> VectorChord DB migration before opening the HTTP port,
           # which on large libraries exceeds the liveness window and gets the pod
@@ -212,6 +221,11 @@ spec:
                   key: password
             - name: NODE_ENV
               value: "production"
+            # Same models re-exported in an optimized format: numerically equivalent
+            # output, so switching needs no re-run of ML jobs. Models are fetched
+            # again on first load.
+            - name: MACHINE_LEARNING_MODEL_REVISION
+              value: "v2"
           volumeMounts:
             - name: model-cache
               mountPath: /cache
