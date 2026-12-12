@@ -48,7 +48,7 @@ jobs:
           # Keep this in step with the Prometheus that actually evaluates these rules;
           # testing against an older evaluator than production defeats the point.
           # renovate: datasource=github-releases depName=prometheus/prometheus
-          version=3.16.0
+          version=3.17.0
           curl -fsSL --retry 5 --retry-all-errors "https://github.com/prometheus/prometheus/releases/download/v${version}/prometheus-${version}.linux-amd64.tar.gz" \
             | tar -xz --strip-components=1 -C /usr/local/bin "prometheus-${version}.linux-amd64/promtool"
           promtool --version
