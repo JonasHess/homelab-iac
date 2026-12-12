@@ -10,6 +10,7 @@ data:
   LLM_LANGUAGE: "German" # Optional, default is 'English'
   OLLAMA_HOST: "http://ollama-service:11434" # If using Ollama
   LOG_LEVEL: {{ .Values.LOG_LEVEL | quote }}
+  AUTO_TAG_CONCURRENCY: {{ .Values.AUTO_TAG_CONCURRENCY | quote }}
   AWS_REGION: "eu-central-1"
   AWS_OCR_BUCKET_NAME: {{ .Values.AWS_OCR_BUCKET_NAME | quote }}
   PROMPT_TITLE_EXPLANATION: {{.Values.PROMPT_TITLE_EXPLANATION | quote }}

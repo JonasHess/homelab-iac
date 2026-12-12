@@ -1,6 +1,10 @@
 LLM_PROVIDER: openai
 LLM_MODEL: gpt-4o
 LOG_LEVEL: INFO
+# Documents tagged paperless-gpt-auto that are sent to the LLM at the same time. Each one
+# mostly waits for the LLM, so 3 roughly triples throughput on bulk re-runs; more mainly
+# loads Paperless (single web worker) and the provider's rate limit.
+AUTO_TAG_CONCURRENCY: 3
 AWS_OCR_BUCKET_NAME: paperless-ocr
 PROMPT_TITLE_EXPLANATION: ''
 PROMPT_DOCUMENT_TYPE_EXPLANATION: ''
@@ -18,7 +22,7 @@ generic:
       - CORRESPONDENT_BLACK_LIST: "/paperlessgpt/CORRESPONDENT_BLACK_LIST"
       - PROMPT_TAGS_EXPLANATION: "/paperlessgpt/PROMPT_TAGS_EXPLANATION"
   deployment:
-    image: jonashess/paperless-gpt:v1.4.7
+    image: jonashess/paperless-gpt:v1.4.8
     pvcMounts:
       prompts:
         mountPath: /app/prompts
