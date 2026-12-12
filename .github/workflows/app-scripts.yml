@@ -75,7 +75,7 @@ jobs:
         with:
           # Executes the paperless-gpt prompt as a Go template; any recent Go will do.
           # renovate: datasource=golang-version depName=go
-          go-version: '1.26.5'
+          go-version: '1.27.5'
           # Nothing to cache: render-prompt.go uses only the standard library.
           cache: false
 
