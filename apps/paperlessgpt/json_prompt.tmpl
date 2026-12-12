@@ -95,5 +95,12 @@ Das Datum, an dem das Dokument erstellt oder versendet wurde, im Format `YYYY-MM
 @@N8N_SECTIONS@@# Dokumentinhalt
 
 {{.Content}}
+{{- if or .CurrentCorrespondent .CurrentDocumentType }}
+
+# Bisherige Werte
+
+Dieses Dokument ist schon erfasst.{{ if .CurrentCorrespondent }} Korrespondent: „{{.CurrentCorrespondent}}“.{{ end }}{{ if .CurrentDocumentType }} Dokumenttyp: „{{.CurrentDocumentType}}“.{{ end }}
+Übernimm diese Werte unverändert, wenn sie zum Inhalt passen. Ändere einen Wert nur, wenn der Inhalt ihm eindeutig widerspricht, z. B. weil ein anderer Absender klar genannt ist. Dass ein anderer Name oder Typ auch passen würde, ist kein Grund zur Änderung, und ein allgemeinerer erst recht nicht. Der Titel wird trotzdem neu nach den Regeln oben gebildet.
+{{- end }}
 
 {{ .PromptPostamble }}

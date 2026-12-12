@@ -40,6 +40,15 @@ for p in PLACEHOLDERS:
     if p not in prompt:
         fail(f"placeholder {p} is missing - Helm may have evaluated it")
 
+# The current correspondent and type differ per document, so they must come after the
+# document content: paperless-gpt caches everything in front of the content.
+content_at = prompt.rindex("{{.Content}}")
+for p in ("{{.CurrentCorrespondent}}", "{{.CurrentDocumentType}}"):
+    if p not in prompt:
+        fail(f"placeholder {p} is missing")
+    if prompt.index(p) < content_at:
+        fail(f"{p} comes before {{{{.Content}}}} and would break the prompt cache")
+
 want_n8n = variant == "with-n8n"
 for marker in N8N_FIELDS + N8N_SECTIONS:
     if (marker in prompt) != want_n8n:
