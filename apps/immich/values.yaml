@@ -40,6 +40,11 @@ generic:
         enabled: false
     cli:
       hostPath:   # null
+    # Downloaded ML models; re-downloaded on demand, so not worth backing up.
+    model-cache:
+      hostPath:   # /mnt/somewhere/encrypted/apps/immich/model-cache
+      backup:
+        enabled: false
   ingress:
     https:
       - subdomain: immich

@@ -243,7 +243,8 @@ spec:
             periodSeconds: 10
       volumes:
         - name: model-cache
-          emptyDir: {}
+          persistentVolumeClaim:
+            claimName: immich-model-cache-pvc
 ---
 apiVersion: v1
 kind: Service
