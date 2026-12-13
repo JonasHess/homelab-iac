@@ -5,6 +5,8 @@ metadata:
   namespace: {{ $.Release.Namespace }}
 data:
   PAPERLESS_REDIS: "redis://redis-service:6379"
+  # Without an explicit engine Paperless v3 falls back to an empty SQLite DB.
+  PAPERLESS_DBENGINE: "postgresql"
   PAPERLESS_DBHOST: "postgres-service"
   PAPERLESS_DBNAME: "paperless"
   PAPERLESS_DBUSER: "paperless"
@@ -21,7 +23,10 @@ data:
   PAPERLESS_CONSUMER_BARCODE_UPSCALE: "2.0"
   PAPERLESS_CONSUMER_BARCODE_DPI: "600"
   PAPERLESS_CONSUMER_BARCODE_MAX_PAGE: "5"
-  PAPERLESS_CONSUMER_BARCODE_SCANNER: "ZXING"
+  # Archive (PDF/A) only for scans; born-digital PDFs are served as their original.
+  # Search and tagging use the extracted text, so nothing is lost. "always" would
+  # duplicate every PDF on disk and run OCRmyPDF over files that already have text.
+  PAPERLESS_ARCHIVE_FILE_GENERATION: "auto"
   PAPERLESS_OCR_USER_ARGS: "{\"invalidate_digital_signatures\": true}"
   PAPERLESS_TIKA_ENABLED: "1"
   PAPERLESS_TIKA_GOTENBERG_ENDPOINT: "http://gotenberg-service:3000"
@@ -29,6 +34,8 @@ data:
   PAPERLESS_FILENAME_FORMAT: "{{`{{ created_year }}`}}/{{`{{ correspondent }}`}}/{{`{{ created_year }}`}}_{{`{{ created_month }}`}}_{{`{{ created_day }}`}}_{{`{{ correspondent }}`}}_{{`{{ title }}`}}"
   PAPERLESS_FILENAME_FORMAT_REMOVE_NONE: "true"
   PAPERLESS_CONSUMER_RECURSIVE: "1"
+  # Word/Excel lock files (~$name.docx) appear while a file is open in Office.
+  PAPERLESS_CONSUMER_IGNORE_PATTERNS: '["^~[$]"]'
   PAPERLESS_CONSUMER_SUBDIRS_AS_TAGS: "1"
   PAPERLESS_CONSUMER_DELETE_DUPLICATES: "1"
   PAPERLESS_APPS: "allauth.socialaccount.providers.amazon_cognito"
