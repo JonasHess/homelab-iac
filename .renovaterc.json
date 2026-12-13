@@ -249,6 +249,13 @@
       ]
     },
     {
+      "description": "Keep Tika below 4: Tika 4.0.0 breaks Paperless-ngx consumption of all Office and .eml files (paperless-ngx#13755), and Paperless pins 3.3.1 itself. Lift this once Paperless's docker/compose/docker-compose.postgres-tika.yml moves to Tika 4.",
+      "matchPackageNames": [
+        "docker.io/apache/tika"
+      ],
+      "allowedVersions": "<4"
+    },
+    {
       "description": "Update all immich images in one PR: server and machine-learning must run the same version, and separate PRs could be merged hours apart",
       "matchPackageNames": [
         "ghcr.io/immich-app/immich-*"
