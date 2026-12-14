@@ -65,6 +65,12 @@ spec:
             existingSecret: grafana-admin-credentials
             userKey: admin-user
             passwordKey: admin-password
+          grafana.ini:
+            analytics:
+              # Usage reports to stats.grafana.org serve no purpose in a homelab;
+              # without this Grafana sends one regularly and logs a warning each
+              # time the lookup fails.
+              reporting_enabled: false
           sidecar:
             skipTlsVerify: true
             dashboards:
