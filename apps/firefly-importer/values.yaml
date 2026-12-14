@@ -11,7 +11,7 @@ generic:
       # before rollout, otherwise the whole firefly-importer-secret fails to sync.
       - MAIL_PASSWORD: "/firefly/MAIL_PASSWORD"
   deployment:
-    image: fireflyiii/data-importer:version-2.3.4
+    image: fireflyiii/data-importer:version-2.3.12
     ports:
       - containerPort: 8080
     # Persistent folder holding the downloaded import configuration JSON(s) that
