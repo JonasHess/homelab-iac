@@ -16,9 +16,11 @@ metadata:
     app: {{ $appName }}
   {{- if $box.loadBalancerIP }}
   annotations:
-    # MetalLB's way of pinning an address since 0.13. Kubernetes'
-    # spec.loadBalancerIP is deprecated and deliberately not used.
-    metallb.universe.tf/loadBalancerIPs: {{ $box.loadBalancerIP | quote }}
+    # MetalLB's way of pinning an address; the metallb.io prefix needs
+    # MetalLB 0.14.9 or newer (the older metallb.universe.tf prefix is
+    # deprecated). Kubernetes' spec.loadBalancerIP is deprecated and
+    # deliberately not used.
+    metallb.io/loadBalancerIPs: {{ $box.loadBalancerIP | quote }}
   {{- end }}
 spec:
   type: LoadBalancer
