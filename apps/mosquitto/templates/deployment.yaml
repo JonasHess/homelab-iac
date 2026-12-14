@@ -28,7 +28,7 @@ spec:
     spec:
       initContainers:
         - name: init-permissions
-          image: eclipse-mosquitto:2.0.23
+          image: eclipse-mosquitto:2.1.4-alpine
           command:
             - sh
             - -c
@@ -58,7 +58,7 @@ spec:
               readOnly: true
       containers:
         - name: mosquitto
-          image: eclipse-mosquitto:2.0.23
+          image: eclipse-mosquitto:2.1.4-alpine
           ports:
             - containerPort: 1883
               name: "tcp1883"
