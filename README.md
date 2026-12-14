@@ -52,6 +52,11 @@ tests/                   # CI checks: chart render + kubeconform, alert rules, j
 ./scripts/setup.sh <repoURL> <targetRevision> <path-to-env-values.yaml> [<kube-context>]
 ```
 
+The argo-cd chart version is pinned once, in `targetRevision` of `apps/argocd/templates/argocd-application.yaml`, and Renovate raises it there. What happens with it depends on the environment's `apps.argocd.argocd.helm.values.selfManaged`:
+
+- `false` (default): `setup.sh` installs and upgrades Argo CD with helm on every run, then syncs `argocd-app-argocd` so the url, OIDC and RBAC that the upgrade reset come back. A Renovate bump only takes effect when someone runs `setup.sh`.
+- `true`: the `argocd` Application in that file runs the argo-cd chart and holds all of Argo CD's settings, so Renovate's bumps roll out by themselves. Turning it on adopts the existing helm install in place. `setup.sh` then installs Argo CD only on a cluster that has none; if an upgrade leaves Argo CD unable to sync itself, `FORCE_ARGOCD_HELM_UPGRADE=1 ./scripts/setup.sh ...` runs the helm upgrade and syncs the Application to restore the settings.
+
 ### Add a new application
 ```bash
 python scripts/helm-tools/create_app.py   # Interactive scaffolder

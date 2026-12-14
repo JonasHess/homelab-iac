@@ -1,0 +1,9 @@
+# Whether Argo CD manages its own install (templates/argocd-application.yaml).
+#   false: scripts/setup.sh installs and upgrades Argo CD with helm, and this chart
+#          only adds url, OIDC and RBAC to the ConfigMaps of that install.
+#   true:  the argocd Application runs the argo-cd chart and holds all of its
+#          settings; turning it on adopts the helm install in place, and from
+#          then on Renovate's bumps of its targetRevision roll out by themselves.
+# Set per environment (apps.argocd.argocd.helm.values.selfManaged); scripts/setup.sh
+# reads the same key to decide whether to leave an installed Argo CD alone.
+selfManaged: false

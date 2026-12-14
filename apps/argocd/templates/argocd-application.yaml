@@ -1,0 +1,77 @@
+{{- /*
+  Argo CD manages itself: this Application installs the argo-cd chart that
+  scripts/setup.sh installed once with helm on a new cluster. It adopts that
+  install in place (same release name and namespace), so Renovate's bumps of
+  targetRevision below roll out like any other app. Every setting of the Argo CD
+  install belongs in valuesObject; a plain helm upgrade would reset them to the
+  chart defaults.
+
+  ServerSideApply: the ApplicationSet CRD is too large for client-side apply
+  (metadata.annotations limit), and it lets this Application take over fields
+  that helm wrote first.
+
+  No resources-finalizer: deleting this Application must leave Argo CD running.
+  With the finalizer, deleting it (or its parent argocd-app-argocd) would delete
+  Argo CD itself, and nothing would be left to reinstall it.
+
+  If an upgrade leaves Argo CD unable to sync, scripts/setup.sh with
+  FORCE_ARGOCD_HELM_UPGRADE=1 reinstalls the version pinned here with helm.
+
+  Only rendered with selfManaged (values.yaml). targetRevision is read by
+  scripts/setup.sh in every environment, so it is the one argo-cd version pin.
+*/ -}}
+{{- if .Values.selfManaged }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: {{ $.Release.Namespace }}
+spec:
+  project: default
+  source:
+    chart: argo-cd
+    repoURL: https://argoproj.github.io/argo-helm
+    targetRevision: 10.20.9
+    helm:
+      # Must stay "argocd": the resource names derive from it, and setup.sh
+      # installs the same release name on a new cluster.
+      releaseName: argocd
+      valuesObject:
+        global:
+          # The chart derives argocd-cm url (the OIDC redirect) and the
+          # notifications' argocdUrl from it. setup.sh sets the same value on a
+          # first install.
+          domain: argocd.{{ .Values.global.domain }}
+        server:
+          service:
+            # setup.sh sets the same value on a first install.
+            type: NodePort
+        configs:
+          cm:
+            oidc.config: |
+              name: Cognito
+              issuer:  {{ .Values.global.oidc.issuerUrl }}
+              clientID: {{ .Values.global.oidc.clientId }}
+              clientSecret: $oidc.auth0.clientSecret
+              requestedScopes: ["openid", "profile", "email"]
+              requestedIDTokenClaims: {"groups": {"essential": true}}
+          rbac:
+            scopes: '[cognito:groups]'
+            policy.csv: |
+              g, argocd-admin, role:admin
+            policy.default: role:readonly
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $.Release.Namespace }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    # Policy shared by every Application: global.argocd.retry in base-chart/values.yaml.
+    retry:
+      {{- toYaml (required "global.argocd.retry must be set" $.Values.global.argocd.retry) | nindent 6 }}
+{{- end }}

@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 
-# Summary: This script automates the setup of Argo CD in a Kubernetes cluster.
+# Summary: This script bootstraps Argo CD in a Kubernetes cluster.
 # It takes git repo URL, target revision, and path to values.yaml as input,
 # clones the repository, reads configuration values, installs or upgrades Argo CD (exposed as NodePort)
-# in the target cluster, waits for the Argo CD server to be ready, applies a base configuration,
+# with helm, waits for the Argo CD server to be ready, applies a base configuration,
 # and retrieves the initial admin password. It also sets up port-forwarding to the Argo CD server.
-# Re-running it on an existing cluster upgrades Argo CD to ARGOCD_CHART_VERSION.
+# Environments with apps.argocd.argocd.helm.values.selfManaged: true let Argo CD manage itself
+# through the Application in apps/argocd/templates/argocd-application.yaml, which carries all of its
+# settings; upgrades come from Renovate raising targetRevision there, and this script installs Argo CD
+# only on a cluster that has none. FORCE_ARGOCD_HELM_UPGRADE=1 runs the helm upgrade anyway, the way
+# out when an upgrade left Argo CD unable to sync itself. Other environments get the helm upgrade on
+# every run, as before.
 # Every kubectl/helm call targets <kube-context> explicitly; the current context is never changed.
 #
 # Usage: ./setup.sh <repoURL> <targetRevision> <path> [<kube-context>]
@@ -14,18 +19,25 @@ set -e
 
 cd "$(dirname "$0")"
 
-# argo-cd Helm chart version (https://github.com/argoproj/argo-helm). Raise it to upgrade Argo CD;
-# read the chart's and Argo CD's upgrade notes for every version skipped in between.
-# renovate: datasource=helm depName=argo-cd registryUrl=https://argoproj.github.io/argo-helm
-ARGOCD_CHART_VERSION="10.20.9"
+# The argo-cd chart version comes from the self-managing Application in every environment, so a
+# helm install and the later self-management run the same version, and Renovate bumps one place.
+ARGOCD_APP_TEMPLATE=../apps/argocd/templates/argocd-application.yaml
+ARGOCD_CHART_VERSION=$(sed -n 's/^ *targetRevision: *\([0-9][^ ]*\) *$/\1/p' "$ARGOCD_APP_TEMPLATE" | head -n 1)
+if [ -z "$ARGOCD_CHART_VERSION" ]; then
+  echo "Error: no argo-cd chart version (targetRevision) found in $ARGOCD_APP_TEMPLATE."
+  exit 1
+fi
 
 # Exits if the cluster already runs a newer argo-cd chart than ARGOCD_CHART_VERSION:
 # "helm upgrade --version" would install the older chart and its older CRDs over it.
-# ALLOW_ARGOCD_DOWNGRADE=1 skips the check for a deliberate downgrade.
+# The running version is read from the helm.sh/chart label of argocd-server, which every render of
+# the chart sets, also when Argo CD renders it; helm's own release record stops at the version
+# helm last installed. ALLOW_ARGOCD_DOWNGRADE=1 skips the check for a deliberate downgrade.
 check_no_argocd_downgrade() {
   local installed
-  installed=$(helm list --kube-context "$1" -n argocd -o json 2>/dev/null \
-    | python3 -c 'import json,sys; print(next((r["chart"].removeprefix("argo-cd-") for r in json.load(sys.stdin) if r["name"] == "argocd"), ""))')
+  installed=$(kubectl --context "$1" -n argocd get deployment argocd-server \
+    -o jsonpath='{.metadata.labels.helm\.sh/chart}' 2>/dev/null || true)
+  installed=${installed#argo-cd-}
   if [ -z "$installed" ] || [ "$installed" = "$2" ] || [ "${ALLOW_ARGOCD_DOWNGRADE:-0}" = "1" ]; then
     return 0
   fi
@@ -36,22 +48,21 @@ check_no_argocd_downgrade() {
   fi
 }
 
-# Re-applies the Argo CD settings that the argocd Application (apps/argocd) owns: url, OIDC and
-# RBAC in argocd-cm and argocd-rbac-cm. "helm upgrade" of the argo-cd chart resets these
-# helm-owned ConfigMaps to chart defaults, and the Application keeps reporting Synced, so
-# self-heal never restores them. Until this sync has run, SSO login fails with
-# "Invalid redirect URL" and RBAC is empty.
+# Re-applies the Argo CD settings that Application <app> owns (url, OIDC and RBAC in argocd-cm and
+# argocd-rbac-cm) after a helm upgrade, which writes the chart defaults over them. That Application
+# keeps reporting Synced afterwards, so self-heal does not restore them; until this sync has run,
+# SSO login fails with "Invalid redirect URL" and RBAC is empty.
 # On a fresh install the Application does not exist yet; the bootstrap chart creates it, and its
 # first sync applies the settings.
-# Exits if the sync fails or argocd-cm still carries another url afterwards.
+# Exits if the sync fails or argocd-cm carries another url afterwards.
 sync_argocd_config_app() {
-  local ctx=$1 expected_url=$2 app=argocd-app-argocd
+  local ctx=$1 expected_url=$2 app=$3
   local started phase finished url
   if ! kubectl --context "$ctx" -n argocd get application "$app" > /dev/null 2>&1; then
     echo "Application $app does not exist yet; its first sync applies the Argo CD settings."
     return 0
   fi
-  echo "Syncing $app to restore url, OIDC and RBAC that the chart upgrade reset..."
+  echo "Syncing $app to restore the settings that the helm upgrade reset..."
   started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   kubectl --context "$ctx" -n argocd patch application "$app" --type merge \
     -p '{"operation":{"initiatedBy":{"username":"setup.sh"},"sync":{"syncStrategy":{"apply":{"force":false}}}}}' > /dev/null
@@ -135,6 +146,15 @@ fi
 CLUSTER_NAME=$(yq e '.global.cluster.cluster-name // ""' "$VALUES_FILE")
 # apps/argocd sets argocd-cm url to https://argocd.<global.domain>.
 DOMAIN=$(yq e '.global.domain // ""' "$VALUES_FILE")
+# Same key the argocd app chart reads (apps/argocd/values.yaml).
+SELF_MANAGED=$(yq e '.apps.argocd.argocd.helm.values.selfManaged // false' "$VALUES_FILE")
+if [ "$SELF_MANAGED" = "true" ]; then
+  # metadata.name in ARGOCD_APP_TEMPLATE: it renders argocd-cm and argocd-rbac-cm.
+  ARGOCD_CONFIG_APP=argocd
+else
+  # The base chart's Application for apps/argocd, which renders the two ConfigMaps itself.
+  ARGOCD_CONFIG_APP=argocd-app-argocd
+fi
 
 
 # Verify that required values were extracted
@@ -202,19 +222,32 @@ stringData:
   accessTypeParam: "${AKEYLESS_ACCESS_TYPE_PARAM}"
 EOF
 
-# Install or upgrade ArgoCD using Helm
-echo "Adding ArgoCD Helm repository if it doesn't exist..."
-helm repo add argo https://argoproj.github.io/argo-helm 2>/dev/null || true
-echo "Updating the ArgoCD Helm repository..."
-helm repo update argo
+# A self-managed Argo CD gets helm only on a cluster that has none: there a helm upgrade would just
+# write the chart defaults over the settings its Application keeps, and Renovate does the upgrades.
+HELM_INSTALLED_ARGOCD=0
+if [ "$SELF_MANAGED" = "true" ] && [ "${FORCE_ARGOCD_HELM_UPGRADE:-0}" != "1" ] \
+    && kubectl --context "$KUBE_CONTEXT" -n argocd get deployment argocd-server > /dev/null 2>&1; then
+  echo "Argo CD is already installed and manages itself (Application $ARGOCD_CONFIG_APP); skipping helm."
+  echo "To run the helm upgrade to chart $ARGOCD_CHART_VERSION anyway, set FORCE_ARGOCD_HELM_UPGRADE=1."
+else
+  echo "Adding ArgoCD Helm repository if it doesn't exist..."
+  helm repo add argo https://argoproj.github.io/argo-helm 2>/dev/null || true
+  echo "Updating the ArgoCD Helm repository..."
+  helm repo update argo
 
-check_no_argocd_downgrade "$KUBE_CONTEXT" "$ARGOCD_CHART_VERSION"
-echo "Installing/upgrading ArgoCD to chart version $ARGOCD_CHART_VERSION..."
-helm upgrade --install argocd argo/argo-cd \
-  --kube-context "$KUBE_CONTEXT" \
-  --namespace argocd \
-  --version "$ARGOCD_CHART_VERSION" \
-  --set server.service.type=NodePort
+  check_no_argocd_downgrade "$KUBE_CONTEXT" "$ARGOCD_CHART_VERSION"
+  echo "Installing/upgrading ArgoCD to chart version $ARGOCD_CHART_VERSION with helm..."
+  # Only what Argo CD needs before $ARGOCD_CONFIG_APP adds the rest (OIDC, RBAC): global.domain
+  # gives argocd-cm the right url from the start, NodePort keeps the server reachable. Both match
+  # the values in ARGOCD_APP_TEMPLATE.
+  helm upgrade --install argocd argo/argo-cd \
+    --kube-context "$KUBE_CONTEXT" \
+    --namespace argocd \
+    --version "$ARGOCD_CHART_VERSION" \
+    --set global.domain="argocd.$DOMAIN" \
+    --set server.service.type=NodePort
+  HELM_INSTALLED_ARGOCD=1
+fi
 
 echo "Waiting for argocd-server pod to be ready..."
 while true; do
@@ -234,7 +267,9 @@ helm upgrade --install bootstrap ../bootstrap-chart \
   --set basechart.values.targetRevision="$TARGET_REVISION" \
   --set basechart.values.path="$VALUES_PATH"
 
-sync_argocd_config_app "$KUBE_CONTEXT" "https://argocd.$DOMAIN"
+if [ "$HELM_INSTALLED_ARGOCD" = "1" ]; then
+  sync_argocd_config_app "$KUBE_CONTEXT" "https://argocd.$DOMAIN" "$ARGOCD_CONFIG_APP"
+fi
 
 # Argo CD only creates this secret on first install, and it is commonly deleted after the first login
 if kubectl --context "$KUBE_CONTEXT" -n argocd get secret argocd-initial-admin-secret > /dev/null 2>&1; then

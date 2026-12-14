@@ -1,8 +1,14 @@
+{{- /* With selfManaged the argocd Application renders this ConfigMap from the argo-cd chart. */ -}}
+{{- if not .Values.selfManaged }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: argocd-rbac-cm
   namespace: {{ $.Release.Namespace }}
+  annotations:
+    # Turning selfManaged on drops this template; the ConfigMap must then stay for
+    # the argocd Application to take over, since Argo CD cannot run without it.
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     app.kubernetes.io/name: argocd-rbac-cm
     app.kubernetes.io/part-of: argocd
@@ -11,3 +17,4 @@ data:
   policy.csv: |
     g, argocd-admin, role:admin
   policy.default: role:readonly
+{{- end }}
