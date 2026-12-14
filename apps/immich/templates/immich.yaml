@@ -116,7 +116,7 @@ spec:
             - name: IMMICH_WEB_URL
               value: "https://immich.{{ .Values.global.domain }}"
             - name: IMMICH_LOG_LEVEL
-              value: "debug"
+              value: "log"
             - name: TZ
               value: "Europe/Berlin"
             - name: IMMICH_CONFIG_FILE
