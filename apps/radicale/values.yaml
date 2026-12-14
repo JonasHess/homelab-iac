@@ -30,6 +30,10 @@ generic:
     radicale-config-files:
       config: |
         [server]
+        # Without a type Radicale runs its built-in test server (it warns
+        # about that on start). This config replaces the image's own, which
+        # is where the image sets cheroot; the image ships cheroot.
+        type = cheroot
         hosts = 0.0.0.0:5232
         max_connections = 20
         max_content_length = 100000000
