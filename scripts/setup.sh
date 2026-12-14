@@ -36,6 +36,48 @@ check_no_argocd_downgrade() {
   fi
 }
 
+# Re-applies the Argo CD settings that the argocd Application (apps/argocd) owns: url, OIDC and
+# RBAC in argocd-cm and argocd-rbac-cm. "helm upgrade" of the argo-cd chart resets these
+# helm-owned ConfigMaps to chart defaults, and the Application keeps reporting Synced, so
+# self-heal never restores them. Until this sync has run, SSO login fails with
+# "Invalid redirect URL" and RBAC is empty.
+# On a fresh install the Application does not exist yet; the bootstrap chart creates it, and its
+# first sync applies the settings.
+# Exits if the sync fails or argocd-cm still carries another url afterwards.
+sync_argocd_config_app() {
+  local ctx=$1 expected_url=$2 app=argocd-app-argocd
+  local started phase finished url
+  if ! kubectl --context "$ctx" -n argocd get application "$app" > /dev/null 2>&1; then
+    echo "Application $app does not exist yet; its first sync applies the Argo CD settings."
+    return 0
+  fi
+  echo "Syncing $app to restore url, OIDC and RBAC that the chart upgrade reset..."
+  started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  kubectl --context "$ctx" -n argocd patch application "$app" --type merge \
+    -p '{"operation":{"initiatedBy":{"username":"setup.sh"},"sync":{"syncStrategy":{"apply":{"force":false}}}}}' > /dev/null
+  # finishedAt is an RFC 3339 UTC timestamp like $started, so a string comparison orders them;
+  # an older finishedAt belongs to a previous sync.
+  for _ in $(seq 1 60); do
+    finished=$(kubectl --context "$ctx" -n argocd get application "$app" -o jsonpath='{.status.operationState.finishedAt}')
+    if [ -n "$finished" ] && [[ ! "$finished" < "$started" ]]; then
+      break
+    fi
+    sleep 5
+  done
+  phase=$(kubectl --context "$ctx" -n argocd get application "$app" -o jsonpath='{.status.operationState.phase}')
+  if [ "$phase" != "Succeeded" ] || [[ "$finished" < "$started" ]]; then
+    echo "Error: syncing $app did not succeed (phase: ${phase:-none}; the wait ends after 5 minutes)."
+    echo "Sync it in the Argo CD UI or CLI, or SSO login and RBAC stay broken."
+    exit 1
+  fi
+  url=$(kubectl --context "$ctx" -n argocd get configmap argocd-cm -o jsonpath='{.data.url}')
+  if [ "$url" != "$expected_url" ]; then
+    echo "Error: argocd-cm url is '$url' after syncing $app, expected '$expected_url'."
+    exit 1
+  fi
+  echo "Argo CD settings restored (url: $url)."
+}
+
 show_help() {
   echo "Usage: $0 <repoURL> <targetRevision> <path> [<kube-context>] [--help]"
   echo
@@ -91,12 +133,20 @@ fi
 # Extract cluster name from the values.yaml file
 # '// ""': yq prints the word null for a missing key, which -z below would accept.
 CLUSTER_NAME=$(yq e '.global.cluster.cluster-name // ""' "$VALUES_FILE")
+# apps/argocd sets argocd-cm url to https://argocd.<global.domain>.
+DOMAIN=$(yq e '.global.domain // ""' "$VALUES_FILE")
 
 
 # Verify that required values were extracted
 if [ -z "$CLUSTER_NAME" ]; then
   echo "Error: Cluster name not found in $VALUES_FILE!"
   echo "Make sure the file contains the required field: global.cluster.cluster-name"
+  rm -rf "$LOCAL_TMP_DIR"
+  exit 1
+fi
+if [ -z "$DOMAIN" ]; then
+  echo "Error: Domain not found in $VALUES_FILE!"
+  echo "Make sure the file contains the required field: global.domain"
   rm -rf "$LOCAL_TMP_DIR"
   exit 1
 fi
@@ -183,6 +233,8 @@ helm upgrade --install bootstrap ../bootstrap-chart \
   --set basechart.values.repoURL="$REPO_URL" \
   --set basechart.values.targetRevision="$TARGET_REVISION" \
   --set basechart.values.path="$VALUES_PATH"
+
+sync_argocd_config_app "$KUBE_CONTEXT" "https://argocd.$DOMAIN"
 
 # Argo CD only creates this secret on first install, and it is commonly deleted after the first login
 if kubectl --context "$KUBE_CONTEXT" -n argocd get secret argocd-initial-admin-secret > /dev/null 2>&1; then
