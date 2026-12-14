@@ -250,6 +250,16 @@
       ]
     },
     {
+      "description": "teddyCloud is what tonie-studio writes into, and tonie-studio's end-to-end check runs against each new release in the Renovate PR of that repo. Merge this bump only once that PR is green, so production never gets a release tonie-studio has not passed.",
+      "matchPackageNames": [
+        "ghcr.io/toniebox-reverse-engineering/teddycloud"
+      ],
+      "automerge": false,
+      "addLabels": [
+        "manual-review"
+      ]
+    },
+    {
       "description": "Never auto-merge cluster-wide infrastructure: Envoy Gateway carries all ingress, cert-manager all TLS. A 'minor' bump can still break every app at once (Envoy Gateway v1.9 disabled Lua by default and turned all routes using strip-oauth-cookies into HTTP 500)",
       "matchPackageNames": [
         "docker.io/envoyproxy/gateway-helm",
