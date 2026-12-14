@@ -42,6 +42,10 @@ spec:
           # notifications' argocdUrl from it. setup.sh sets the same value on a
           # first install.
           domain: argocd.{{ .Values.global.domain }}
+        # Login goes straight to the OIDC provider (configs.cm oidc.config);
+        # Dex would only broker providers that do not speak OIDC themselves.
+        dex:
+          enabled: false
         server:
           service:
             # setup.sh sets the same value on a first install.
