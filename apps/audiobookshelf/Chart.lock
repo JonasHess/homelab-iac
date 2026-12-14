@@ -1,6 +1,6 @@
 dependencies:
 - name: generic
   repository: file://../generic
-  version: 0.1.67
-digest: sha256:b5f462bd3443eb23c9b14d4cb336be95cd25c23e6b2d8c9d70f218a5001d5799
-generated: "2026-10-31T12:49:53.051271+01:00"
+  version: 0.1.68
+digest: sha256:021eea3a19e55c468c1742adb016c40432f37a573585bfa6a803c689d7f5f73b
+generated: "2026-12-14T01:34:42.582537+01:00"

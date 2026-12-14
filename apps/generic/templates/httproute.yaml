@@ -1,3 +1,21 @@
+{{- /*
+  setRealIp: hand the backend the client address Envoy detected, as X-Real-IP.
+  Envoy's own downstream address is already the real client here: the Gateway's
+  ClientTrafficPolicy takes it from CF-Connecting-IP for Cloudflare traffic and
+  from the TCP peer on the LAN. Without this the backend only sees the Envoy pod,
+  so per-client rate limits become one shared limit for everybody. "set" replaces
+  any X-Real-IP the client sent, so it cannot be spoofed. Envoy Gateway passes the
+  value through verbatim and Envoy expands the %...% command operator.
+*/ -}}
+{{- define "generic.realIpFilter" -}}
+filters:
+  - type: RequestHeaderModifier
+    requestHeaderModifier:
+      set:
+        - name: X-Real-IP
+          value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+{{- end -}}
+
 {{- $appName := required "appName must be set in values.yaml" .Values.appName }}
 
 {{- if .Values.ingress }}
@@ -45,6 +63,9 @@ spec:
         - name: {{ if $ingress.service }}{{ $ingress.service }}{{ else }}{{ $appName }}-service{{ end }}
           namespace: {{ $.Release.Namespace }}
           port: {{ $ingress.port }}
+      {{- if $ingress.setRealIp }}
+      {{- include "generic.realIpFilter" $ | nindent 6 }}
+      {{- end }}
     {{- end }}
     {{- end }}
     {{- if $ingress.rawMatch }}
@@ -67,6 +88,9 @@ spec:
         - name: {{ if $ingress.service }}{{ $ingress.service }}{{ else }}{{ $appName }}-service{{ end }}
           namespace: {{ $.Release.Namespace }}
           port: {{ $ingress.port }}
+      {{- if $ingress.setRealIp }}
+      {{- include "generic.realIpFilter" $ | nindent 6 }}
+      {{- end }}
     {{- end }}
     {{- end }}
     {{- else }}
@@ -74,6 +98,9 @@ spec:
         - name: {{ if $ingress.service }}{{ $ingress.service }}{{ else }}{{ $appName }}-service{{ end }}
           namespace: {{ $.Release.Namespace }}
           port: {{ $ingress.port }}
+      {{- if $ingress.setRealIp }}
+      {{- include "generic.realIpFilter" $ | nindent 6 }}
+      {{- end }}
     {{- end }}
     {{- end }}
   {{- end }}

@@ -510,6 +510,10 @@
                 "type": "string",
                 "description": "Name of the service to route to (defaults to {appName}-service if not specified)"
               },
+              "setRealIp": {
+                "type": "boolean",
+                "description": "When true, Envoy sets X-Real-IP to the client address it detected (CF-Connecting-IP for Cloudflare traffic, the TCP peer on the LAN), replacing any X-Real-IP the client sent. For apps that rate-limit or log per client and read X-Real-IP; without it they only see the Envoy pod."
+              },
               "oauth": {
                 "type": "boolean",
                 "description": "REQUIRED. When true: route inherits the Gateway-level SecurityPolicy (OIDC). When false: a route-level SP overrides the Gateway-level one with allow-all authorization \u2014 no OIDC. Listener-layer gating (LAN-only :443, Cloudflare-mTLS :4443) still applies either way. There is no implicit default \u2014 the choice must be explicit so a forgotten setting never silently leaves a route un-OIDC'd."

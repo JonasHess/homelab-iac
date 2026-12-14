@@ -12,10 +12,13 @@ generic:
         enabled: true
   ingress:
     https:
+      # setRealIp on both routes: Vaultwarden takes the client from X-Real-IP
+      # (IP_HEADER) for its login and admin rate limits and for its logs.
       - subdomain: vaultwarden
         port: 80
         service: vaultwarden
         oauth: false
+        setRealIp: true
       # The admin panel only needs a browser, so it can sit behind OIDC; the
       # longer prefix outranks the route above. The Bitwarden clients never call
       # /admin, so they keep using the OIDC-free route.
@@ -25,6 +28,7 @@ generic:
         pathPrefixes:
           - /admin
         oauth: true
+        setRealIp: true
 smtp:
   host: smtp.example.com
   from: vaultwarden@example.com
