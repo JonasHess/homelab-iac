@@ -1,7 +1,7 @@
 cronjob:
   enabled: true
   schedule: "0 2 * * *"  # Daily at 2 AM
-  image: 629099703604.dkr.ecr.eu-central-1.amazonaws.com/homelab-iac/restic:7cdf8e4
+  image: 629099703604.dkr.ecr.eu-central-1.amazonaws.com/homelab-iac/restic:17ea2c9
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   # Kills a hung run so concurrencyPolicy Forbid cannot block the following nights; the
