@@ -1,6 +1,6 @@
 generic:
   deployment:
-    image: ghcr.io/open-webui/open-webui:v0.14.0
+    image: ghcr.io/open-webui/open-webui:v0.14.1
     ports:
     - containerPort: 8080
     pvcMounts:
