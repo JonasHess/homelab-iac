@@ -6,7 +6,7 @@ dependencies:
   version: 0.1.68
 - name: nextcloud
   repository: https://nextcloud.github.io/helm/
-  version: 9.4.6
+  version: 9.4.7
 description: Helm chart for Nextcloud with Collabora
 name: nextcloud
 type: application
