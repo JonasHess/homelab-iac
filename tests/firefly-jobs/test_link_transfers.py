@@ -401,6 +401,22 @@ class TestTransferredHalves:
             [group("t1", [tr()]), group("d1", [dp_half(desc="Haushaltskonto Uebertrag / Ueberweisung")])], OWN3)
         assert len(drops) == 1
 
+    def test_bank_fields_appended_to_the_purpose_are_ignored(self):
+        # The paying bank appends the TAN method and the payee's IBAN and BIC; the
+        # receiving bank appends its own words. Neither text contains the other until
+        # the bank fields are gone.
+        groups = [group("t1", [tr(desc="Steuer 2025 SecureGo plus IBAN: DE00 1234 5678 9000 0000 00 "
+                                       "BIC: TESTDEFFXXX")]),
+                  group("d1", [dp_half(desc="Steuer 2025 Uebertrag / Ueberweisung - Echtzeit")])]
+        drops, _ = lt.transferred_halves(groups, OWN3)
+        assert len(drops) == 1
+
+    def test_bank_fields_alone_do_not_make_a_match(self):
+        groups = [group("t1", [tr(desc="Miete SecureGo plus IBAN: DE00 1234 5678 9000 0000 00 BIC: TESTDEFFXXX")]),
+                  group("d1", [dp_half(desc="Steuer 2025 Uebertrag IBAN: DE00 1234 5678 9000 0000 00")])]
+        drops, _ = lt.transferred_halves(groups, OWN3)
+        assert drops == []
+
     @pytest.mark.parametrize("theirs", ["Chrodegang Strase", "Chrodegang Strasse", "CHRODEGANG STRASSE"])
     def test_banks_spell_sharp_s_differently(self, theirs):
         groups = [group("t1", [tr(desc="Chrodegang Stra\u00dfe")]), group("d1", [dp_half(desc=theirs)])]

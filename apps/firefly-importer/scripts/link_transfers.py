@@ -115,15 +115,29 @@ def _spellings(text):
     return {re.sub(r"[^a-z0-9]", "", low.translate(t)) for t in _SPELLINGS} - {""}
 
 
+# Fields a bank appends after the remittance text: the TAN method used ("SecureGo plus")
+# and the SEPA data of the counterparty. Everything from the first of them on is the
+# bank's, not the payer's.
+_BANK_FIELDS = re.compile(r"\b(?:SecureGo plus|IBAN:|BIC:|EREF:|MREF:|CRED:)", re.I)
+
+
+def _remittance(text):
+    """The payer's remittance text, without the bank fields appended to it."""
+    return _BANK_FIELDS.split(text or "", maxsplit=1)[0]
+
+
 def same_purpose(a, b):
     """Do two descriptions name the same payment?
 
-    Both banks pass on the payer's remittance text, but the receiving one sometimes
-    appends its own wording ("... / Ueberweisung"), so one containing the other counts.
-    Compared without spacing and case, which the banks do not keep stable, and across
-    the ways a bank may have spelled out an umlaut or sharp s.
+    Both banks pass on the payer's remittance text, but each may append its own words:
+    the paying one its TAN method and the counterparty's IBAN and BIC, the receiving one
+    something like "... / Ueberweisung". The bank fields are cut off first; of what is
+    left, one containing the other counts. Compared without spacing and case, which the
+    banks do not keep stable, and across the ways a bank may have spelled out an umlaut
+    or sharp s. A text that is nothing but bank fields matches nothing.
     """
-    return any(x in y or y in x for x in _spellings(a) for y in _spellings(b))
+    return any(x in y or y in x for x in _spellings(_remittance(a))
+               for y in _spellings(_remittance(b)))
 
 
 def holder_name(payee):
