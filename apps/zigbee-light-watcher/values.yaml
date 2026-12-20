@@ -3,7 +3,7 @@ image: python:3.15.3-slim
 # Keep the `name==version` form: Renovate's PyPI manager matches exactly that.
 pythonPackages:
   - paho-mqtt==2.2.0
-  - prometheus-client==0.26.0
+  - prometheus-client==0.27.0
 
 mqtt:
   # The broker lives in the argocd namespace; this app does not.
