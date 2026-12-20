@@ -139,6 +139,20 @@ class TestSpellingVariants:
     def test_a_payment_already_on_the_readable_spelling_is_left_alone(self):
         assert pt.plan([split("1", dest="Imbiss//Musterstadt/DE", dest_id="8", desc="x")], self.PAYEES) == []
 
+
+class TestPayPalSpellings:
+    # A bank that upper-cases payee names makes the importer open a second PayPal payee.
+    PAYEES = {"21": "PayPal Europe S.a.r.l. et Cie S.C.A", "22": "PAYPAL EUROPE S.A.R.L. ET CIE S.C.A"}
+
+    def test_a_payment_without_a_merchant_moves_to_the_readable_paypal_spelling(self):
+        change = pt.plan([split("1", dest="PAYPAL EUROPE S.A.R.L. ET CIE S.C.A", dest_id="22",
+                                desc=PRIVATE)], self.PAYEES)[0]
+        assert (change["payee_id"], change["new"]) == ("21", "PayPal Europe S.a.r.l. et Cie S.C.A")
+
+    def test_a_payment_without_a_merchant_on_the_readable_spelling_is_left_alone(self):
+        assert pt.plan([split("1", dest="PayPal Europe S.a.r.l. et Cie S.C.A", dest_id="21",
+                              desc=PRIVATE)], self.PAYEES) == []
+
     def test_a_payee_without_variants_is_left_alone(self):
         assert pt.plan([split("1", dest="Kiosk Nord", dest_id="10", desc="x")], self.PAYEES) == []
 

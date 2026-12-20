@@ -144,7 +144,10 @@ def plan(groups, payees=None, ignore_ids=(), own_ibans=()):
         if (s["type"] != "withdrawal" or str(s.get("destination_id")) in skip
                 or carries_own_iban(old, own_ibans)):
             continue
-        name = merchant(s.get("description") or "") if PAYPAL.search(old) else old
+        # A PayPal payment with no merchant in its text (a private payee, or a bank that
+        # cuts the text short) keeps its PayPal name, so that like any other payee it
+        # still moves onto the readable spelling when a bank created a second one.
+        name = (merchant(s.get("description") or "") or old) if PAYPAL.search(old) else old
         if not name:
             continue
         change = {"group": g["id"], "journal": s["transaction_journal_id"],
