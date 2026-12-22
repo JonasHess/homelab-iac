@@ -71,7 +71,7 @@ jobs:
           PYTEST_VERSION: 9.2.0
         run: pip install --quiet "pytest==${PYTEST_VERSION}" -r apps/restic/assets/requirements.txt
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           # Executes the paperless-gpt prompt as a Go template; any recent Go will do.
           # renovate: datasource=golang-version depName=go
