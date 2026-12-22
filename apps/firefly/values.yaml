@@ -25,7 +25,7 @@ generic:
       - DB_PASSWORD: "/firefly/DB_PASSWORD"
       - STATIC_CRON_TOKEN: "/firefly/STATIC_CRON_TOKEN"
   deployment:
-    image: fireflyiii/core:version-6.7.17
+    image: fireflyiii/core:version-6.7.23
     ports:
       - containerPort: 8080
     pvcMounts:
