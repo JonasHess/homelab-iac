@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.appName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ .Values.appName }}
+spec:
+  replicas: 1
+  # A second pod on the same node could not bind the host port.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ .Values.appName }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.appName }}
+      annotations:
+        checksum/script: {{ .Files.Get "scripts/wol_relay.py" | sha256sum }}
+    spec:
+      # A magic packet only reaches the LAN as a broadcast from the node itself; from the pod
+      # network the node does not forward it.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: {{ .Values.appName }}
+          image: {{ .Values.image | quote }}
+          command: ["python", "-u", "/app/wol_relay.py"]
+          env:
+            - name: PORT
+              value: {{ .Values.port | quote }}
+            - name: WOL_BROADCAST
+              value: {{ .Values.broadcastAddress | quote }}
+            - name: WOL_TARGETS
+              value: {{ .Values.targets | toJson | quote }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.port }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 60
+          resources:
+            requests:
+              cpu: 5m
+              memory: 24Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: {{ .Values.appName }}-script

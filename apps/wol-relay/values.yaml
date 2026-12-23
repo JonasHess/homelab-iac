@@ -1,0 +1,13 @@
+image: python:3.15.3-slim
+
+# Listens on the node itself (hostNetwork), so the port must be free there. 9099 is taken by
+# Calico's health check on MicroK8s.
+port: 9199
+
+# Directed broadcast of the LAN, set per environment (e.g. 192.168.1.255). The limited
+# broadcast 255.255.255.255 also works but leaves on every interface of the node.
+broadcastAddress: "255.255.255.255"
+
+# Machines the relay may wake, as name: MAC, set per environment. POST /wake/<name> wakes
+# one; any other name is refused.
+targets: {}

@@ -773,6 +773,14 @@ apps:
       namespace: "argocd"
       project: "default"
       syncWave: "12"  # Deploy after MQTT broker
+  wol-relay:
+    enabled: false
+    argocd:
+      targetRevision: ~
+      namespace: "argocd"  # next to Home Assistant, its caller
+      project: "default"
+      syncWave: "15"
+
   zigbee-light-watcher:
     enabled: false
     argocd:

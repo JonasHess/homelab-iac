@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.appName }}-script
+  namespace: {{ .Release.Namespace }}
+data:
+  wol_relay.py: |
+{{ .Files.Get "scripts/wol_relay.py" | indent 4 }}

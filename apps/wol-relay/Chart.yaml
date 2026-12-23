@@ -1,0 +1,6 @@
+apiVersion: v2
+appVersion: 1.0.0
+description: Sends Wake-on-LAN packets onto the LAN for named machines, on behalf of in-cluster callers
+name: wol-relay
+type: application
+version: 0.1.0
