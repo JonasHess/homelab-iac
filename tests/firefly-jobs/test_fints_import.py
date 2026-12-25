@@ -18,6 +18,40 @@ def aq_row(**kw):
     return row
 
 
+class TestCardPayments:
+    # Merchants with a payment provider's terminal are all paid through that provider's
+    # settlement account; only the name field tells them apart.
+    SHARED = "DE00500500000000000001"
+
+    def card(self, name, value="-29.8"):
+        return aq_row(remoteName=name, remoteIban=self.SHARED, remoteBic="TESTDEFFXXX",
+                      value_value=value)
+
+    def test_a_card_payment_leaves_out_the_settlement_iban(self):
+        r = fi.convert([self.card("SumUp .Beispiel Laden//Musterstadt")], since="2025-11-17")[0]
+        assert r["Empf\u00e4nger/Auftraggeber Name"] == "SumUp .Beispiel Laden//Musterstadt"
+        assert r["Empf\u00e4nger/Auftraggeber IBAN"] == ""
+        assert r["Empf\u00e4nger/Auftraggeber BIC"] == ""
+
+    def test_the_booking_id_still_covers_the_iban(self):
+        # Rows already imported keep their ID, so the window is not booked a second time.
+        r = fi.convert([self.card("SumUp .Beispiel Laden//Musterstadt")], since="2025-11-17")[0]
+        full = dict(r, **{"Empf\u00e4nger/Auftraggeber IBAN": self.SHARED,
+                          "Empf\u00e4nger/Auftraggeber BIC": "TESTDEFFXXX"})
+        assert r["Buchungs-ID"] == fi.booking_id("", full, {})
+
+    def test_two_merchants_on_one_settlement_account_stay_apart(self):
+        rows = fi.convert([self.card("SumUp .Laden A//Ort"), self.card("SumUp .Laden B//Ort")],
+                          since="2025-11-17")
+        assert [r["Empf\u00e4nger/Auftraggeber IBAN"] for r in rows] == ["", ""]
+        assert rows[0]["Buchungs-ID"] != rows[1]["Buchungs-ID"]
+
+    def test_a_transfer_keeps_its_iban(self):
+        r = fi.convert([aq_row(transactionText="Gutschrift \u00dcberw.", remoteIban=self.SHARED)],
+                       since="2025-11-17")[0]
+        assert r["Empf\u00e4nger/Auftraggeber IBAN"] == self.SHARED
+
+
 class TestAmount:
     @pytest.mark.parametrize("raw,want", [
         ("-12.5", "-12,50"), ("2031.78", "2.031,78"), ("-23000", "-23.000,00"),
@@ -37,7 +71,7 @@ class TestConvert:
         assert r["Soll/Haben"] == "-12,50"
         assert r["Buchungsart"] == "Debitkartenzahlung"
         assert r["Empf\u00e4nger/Auftraggeber Name"] == "REWE SAGT DANKE."
-        assert r["Empf\u00e4nger/Auftraggeber IBAN"] == "DE54700202700015563401"
+        assert r["Empf\u00e4nger/Auftraggeber IBAN"] == ""      # a card payment: see TestCardPayments
         assert [r[f"Vwz.{i}"] for i in range(4)] == ["SVWZ+2026-10-07T18:14", "Debitk.0 2028-12", "", ""]
 
     def test_keeps_long_purposes(self):

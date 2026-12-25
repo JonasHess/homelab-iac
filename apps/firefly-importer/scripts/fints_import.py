@@ -35,6 +35,13 @@ PROFILE_COLUMNS = ["date", "valutaDate", "value/value", "value/currency", "remot
                    "mandateId", "creditorSchemeId", "type"] + \
                   [f"purpose[{i}]" for i in range(PURPOSE_LINES)]
 
+# A card payment's IBAN is the settlement account of whoever runs the merchant's
+# terminal, and a payment provider settles every merchant it serves through the same
+# one. Firefly matches a payee by IBAN before its name, so all of those merchants would
+# land on whichever of them was booked first. Left out, the name decides. The booking ID
+# is taken before, so rows already imported keep theirs.
+CARD_PAYMENTS = {"Debitkartenzahlung"}
+
 # Login refused: wrong PIN, PIN locked, access suspended. 9010 is the generic rejection
 # 1822direkt answers a wrong user ID or PIN with.
 AUTH_CODES = {"9010", "9931", "9942", "9943", "3938"}
@@ -108,6 +115,8 @@ def convert(rows, since, skip_ibans=frozenset(), account=""):
         for i in range(PURPOSE_LINES):
             row[f"Vwz.{i}"] = r.get("purpose" if i == 0 else f"purpose{i}", "")
         row["Buchungs-ID"] = booking_id(account, row, seen)
+        if row["Buchungsart"] in CARD_PAYMENTS:
+            row["Empf\u00e4nger/Auftraggeber IBAN"] = row["Empf\u00e4nger/Auftraggeber BIC"] = ""
         out.append(row)
     return out
 
