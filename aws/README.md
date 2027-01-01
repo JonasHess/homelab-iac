@@ -22,3 +22,4 @@ module "ecr_my_app" {
 | Module | Creates |
 |---|---|
 | `modules/ecr-repository` | ECR repository with a lifecycle policy: keeps the newest `keep_tagged_images` tagged images (default 3) and expires untagged images after `untagged_expire_days` (default 7). Per-platform manifests of a live multi-platform image are never expired. |
+| `apps/paperlessgpt` | S3 bucket for Textract OCR uploads (leftovers expire after `object_expiration_days`, default 1) and the IAM user with only the S3 and Textract calls paperless-gpt makes; other policies on that user are removed. The access key is created outside OpenTofu. Input: `bucket_name`. |
