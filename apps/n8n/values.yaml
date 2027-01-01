@@ -1,6 +1,6 @@
 generic:
   deployment:
-    image: n8nio/n8n:2.50.24
+    image: n8nio/n8n:3.8.6
     ports:
       - containerPort: 5678
     pvcMounts:
