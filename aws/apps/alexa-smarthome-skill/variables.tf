@@ -38,3 +38,9 @@ variable "permission_statement_id" {
   type        = string
   default     = "alexa-smarthome-skill"
 }
+
+variable "environment_variables" {
+  description = "Environment of the function. The chart's lambda_function.py fails every request without BASE_URL (the Home Assistant URL); it also reads DEBUG and NOT_VERIFY_SSL. The Home Assistant token comes from the Alexa request; LONG_LIVED_ACCESS_TOKEN is only a DEBUG fallback and would land in the state in plain text."
+  type        = map(string)
+  default     = {}
+}
