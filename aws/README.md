@@ -1,0 +1,24 @@
+# AWS (OpenTofu)
+
+OpenTofu modules for AWS resources that more than one environment needs: shared building blocks under `aws/modules/`, and, once a chart's AWS resources are used by several environments, a module per app under `aws/apps/<app>` (same name as the Helm chart). Resources only one environment uses live in that environment's repo.
+
+Nothing here is applied automatically: ArgoCD and the chart CI ignore this folder. Each environment repo holds a root configuration that calls the modules it uses, configures the provider (account, regions, credentials) and the state backend, and is planned and applied by hand.
+
+Rules for modules:
+
+- No account IDs, no provider blocks, no backend. Everything account-specific is an input or lives in the environment repo.
+- Resource names are inputs (an app module may default to the app's usual name), so an environment can import what it already has.
+- No secrets in code: this repository is public.
+
+Use from an environment repo:
+
+```hcl
+module "ecr_my_app" {
+  source = "git::https://github.com/JonasHess/homelab-iac.git//aws/modules/ecr-repository?ref=main"
+  name   = "my-app"
+}
+```
+
+| Module | Creates |
+|---|---|
+| `modules/ecr-repository` | ECR repository with a lifecycle policy: keeps the newest `keep_tagged_images` tagged images (default 3) and expires untagged images after `untagged_expire_days` (default 7). Per-platform manifests of a live multi-platform image are never expired. |

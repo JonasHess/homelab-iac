@@ -6,7 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a Kubernetes/Helm-based Infrastructure as Code (IaC) repository for managing a comprehensive homelab environment using GitOps principles with ArgoCD.
 
-This repo holds the charts and defaults only. Each environment (cluster) lives in an env repo that enables apps and sets hostPaths, secrets paths and overrides: `homelab_environments` (zimmermann.lat, raspi.zimmermann.lat) and `homelab-environments` (hess.pm and others). All of them deploy from this repo's `main`, so a change here reaches every environment.
+`aws/` holds OpenTofu modules for AWS resources shared by several environments (building blocks in `aws/modules/`, per-app modules named like their chart); environment repos plan and apply them by hand, ArgoCD and the chart CI ignore the folder. See `aws/README.md`.
+
+Apart from that, this repo holds the charts and defaults only. Each environment (cluster) lives in an env repo that enables apps and sets hostPaths, secrets paths and overrides: `homelab_environments` (zimmermann.lat, raspi.zimmermann.lat) and `homelab-environments` (hess.pm and others). All of them deploy from this repo's `main`, so a change here reaches every environment.
 
 ## Key Commands
 
