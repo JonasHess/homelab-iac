@@ -168,6 +168,49 @@ class TestPayPalSpellings:
         assert change["payee_id"] == "3"
 
 
+class TestCardProvider:
+    # Formats as the banks deliver them; merchants, places and terminal numbers are invented.
+    @pytest.mark.parametrize("desc,want", [
+        ("BAUMARKT SAGT DANKE/Beispiel Bau-u.H. Mus; 2026-12-28T11:04:20 KFN 2 VJ 3012 Lastschrift / Belastung",
+         "BAUMARKT SAGT DANKE"),
+        ("Musterhuette Bar/Musterstadt 2026-03-07T13:28:09 KFN 0 VJ 2912", "Musterhuette Bar"),
+        ("Bergbahn Beispiel/Musterdorf/AT/1                     31.03.2026 / 09:47 OrtszeitECTL/NPIN   AH",
+         "Bergbahn Beispiel"),
+        ("Fitness Park Musterstadt Gmb/Beispielallee26.10.2026 um 18:38:06 Uhr 50700000/000000/ECTL/",
+         "Fitness Park Musterstadt Gmb"),
+        ("SUMUP *CAFE BEISPIEL/MUSTERORT/DE/0 24.02.2024 / 18:46 OrtszeitCICC/FPIN 12345678", "SUMUP *CAFE BEISPIEL"),
+        (".CAFE MUSTER//MUSTERSTADT", "CAFE MUSTER"),
+        ("TANKSTELLE0001//Musterstadt/DE", "TANKSTELLE0001"),
+        ("MOEBELHAUS 123 MUSTERSTADT DANKT 09101916104 4717251200003970 ELV65130757 09.10 19.16 Der Einzug",
+         "MOEBELHAUS 123 MUSTERSTADT DANKT"),
+        ("RASTSTAETTE NORD -/MUSTERORT/IT/1             20.09.2025 / 13:25 OrtszeitECTL", "RASTSTAETTE NORD"),
+    ])
+    def test_the_merchant_comes_from_the_text(self, desc, want):
+        assert pt.card_merchant(desc) == want
+
+    @pytest.mark.parametrize("desc", ["", "2026-12-28T11:04:20 KFN 2 VJ 3012", "//Musterstadt/DE"])
+    def test_no_merchant_in_the_text(self, desc):
+        assert pt.card_merchant(desc) is None
+
+    @pytest.mark.parametrize("provider", ["Adyen N.V.", "DZ BANK AG", "Worldline Sweden AB", "Nexi Germany GmbH",
+                                          "PAYONE GmbH", "Payone i.A. von Beispiel", "SumUp"])
+    def test_a_payment_to_a_card_provider_gets_its_merchant(self, provider):
+        change = pt.plan([split("1", dest=provider, desc="Musterhuette Bar/Musterstadt 2026-03-07T13:28:09")])[0]
+        assert (change["old"], change["new"]) == (provider, "Musterhuette Bar")
+
+    def test_an_existing_spelling_of_the_merchant_is_reused(self):
+        change = pt.plan([split("1", dest="Adyen N.V.", desc="BAUMARKT SAGT DANKE/Beispiel Bau; 2026-12-28T11:04:20")],
+                         {"7": "Baumarkt sagt danke"})[0]
+        assert (change["payee_id"], change["new"]) == ("7", "Baumarkt sagt danke")
+
+    def test_a_provider_payment_without_a_merchant_is_left_alone(self):
+        assert pt.plan([split("1", dest="Adyen N.V.", desc="2026-12-28T11:04:20 KFN 2 VJ 3012")]) == []
+
+    def test_a_merchant_named_like_a_provider_is_not_touched(self):
+        # Only a payee that is the provider itself names no merchant.
+        assert pt.plan([split("1", dest="Adyen Kantine Musterstadt", desc="Mittagessen")]) == []
+
+
 class TestIbanSuffix:
     PAYEES = {"20": "Stadtwerke Nord", "21": "Stadtwerke Nord (DE00100000000000000099)"}
 

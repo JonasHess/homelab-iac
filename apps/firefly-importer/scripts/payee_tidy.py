@@ -13,6 +13,11 @@ from firefly_common import (IBAN_SUFFIX, api, carries_own_iban, fetch_all,
 #   upper-cases card payments, another does not), so each spelling opens its own payee.
 #   Payments on a second spelling are moved onto the most readable one.
 #
+# - A card payment at a merchant whose terminal a payment provider runs can reach Firefly
+#   as a withdrawal to that provider ("Adyen N.V.", "DZ BANK AG", ...), because the bank
+#   names whoever settles the payment. The merchant stands at the start of the
+#   description, so it becomes the payee, like PayPal's.
+#
 # Only the payee changes. The update runs without the rule engine, so categories a person
 # or a rule has set stay as they are. Emptied payee accounts are left in place: removing
 # accounts is not a job for an unattended run, and an empty one does no harm.
@@ -31,6 +36,17 @@ IHR = _phrase("Ihr Einkauf bei ")
 FIRST = re.compile(r"\d{10,}/(?:PP\.\d+\.PP/)?\.\s*(.*?),\s*" + _phrase("Ihr"), re.I)
 SECOND = re.compile(IHR + r"(.*?)(?:" + MARK + r"?\s?Lastschrift|\sEREF:|\sSVWZ\+|$)", re.I)
 CARD = re.compile(r"PAYPAL \*(\S+)")
+
+# Payees that are a card payment provider itself, never a merchant of its own. Matched on
+# the whole name, so that a merchant merely called like one ("Adyen Kantine") stays.
+PROVIDER = re.compile(r"(?i)^(?:adyen n\.?v\.?|dz bank ag|worldline(?: sweden ab)?|nexi germany gmbh"
+                      r"|payone(?: gmbh)?(?: i\.a\. von .+)?|sumup|concardis gmbh"
+                      r"|stripe(?: payments europe.*)?)$")
+# Where the merchant part of a card payment's description ends: the card timestamp, as
+# "2026-12-28T11:04" (often after "; ") or "31.03.2026 / 09:47" or "26.10.2026 um 18:38".
+# A run of eight or more digits is a terminal or card number that some providers put
+# right after the name instead of an address.
+CARD_TIME = re.compile(r";?\s*(?:\d{4}-\d\d-\d\dT\d\d:\d\d|\d\d\.\d\d\.\d{4}\s*(?:/|um)\s|\d{8,})")
 
 
 def _letters(segment):
@@ -107,6 +123,19 @@ def merchant(description):
     return "".join(out).strip() or None
 
 
+def card_merchant(description):
+    """The merchant a card payment through a payment provider went to, or None.
+
+    The description starts with the merchant, then its address after a "/", then the
+    card timestamp; only the name before the first "/" is kept, so that one merchant's
+    payments meet under one payee although the banks cut the address at different
+    places. A leading "." is a provider's separator, not part of the name.
+    """
+    head = CARD_TIME.split(description or "", maxsplit=1)[0].split("/", 1)[0]
+    head = re.sub(r"\s+", " ", head.strip().lstrip(".")).strip().rstrip(" -,")
+    return head if re.search(r"[A-Za-z]", head) else None
+
+
 def preferred(payees):
     """Id of the most readable of several spellings: spaced, then mixed case, then oldest.
 
@@ -147,7 +176,12 @@ def plan(groups, payees=None, ignore_ids=(), own_ibans=()):
         # A PayPal payment with no merchant in its text (a private payee, or a bank that
         # cuts the text short) keeps its PayPal name, so that like any other payee it
         # still moves onto the readable spelling when a bank created a second one.
-        name = (merchant(s.get("description") or "") or old) if PAYPAL.search(old) else old
+        if PAYPAL.search(old):
+            name = merchant(s.get("description") or "") or old
+        elif PROVIDER.match(old.strip()):
+            name = card_merchant(s.get("description") or "") or old
+        else:
+            name = old
         if not name:
             continue
         change = {"group": g["id"], "journal": s["transaction_journal_id"],
