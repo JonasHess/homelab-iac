@@ -6,6 +6,14 @@
 watchdogHeartbeat:
   enabled: false
 
+# Extra webhook on the all-alerts receiver, next to PagerDuty, e.g. an n8n workflow
+# that mails a summary of each alert. Empty means off. Set it per environment only:
+# this chart is shared, so a URL here would send every cluster's alerts to one
+# endpoint. Alertmanager posts without credentials, so the endpoint must not sit
+# behind the Gateway OIDC login.
+alertWebhook:
+  url: ""
+
 # Feature flags for optional alerts
 alerts:
   duplicati:

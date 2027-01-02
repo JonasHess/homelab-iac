@@ -186,6 +186,11 @@ spec:
                 pagerduty_configs:
                   - send_resolved: true
                     service_key_file: "/etc/alertmanager/secrets/pagerduty-secret/pagerduty_service_key"
+                {{- with $.Values.alertWebhook.url }}
+                webhook_configs:
+                  - url: {{ . | quote }}
+                    send_resolved: true
+                {{- end }}
         defaultRules:
           create: true
           rules:
