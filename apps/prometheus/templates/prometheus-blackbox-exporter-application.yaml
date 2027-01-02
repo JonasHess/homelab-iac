@@ -32,8 +32,14 @@ spec:
                 valid_status_codes: [200, 401, 403]
             {{- with $.Values.global.lanDnsCheck }}
             # Activated when the environment sets global.lanDnsCheck. Probes the
-            # internal DNS server for queryName and fails if the answer isn't
-            # global.gateway.loadBalancerIP — catches silent LAN→Cloudflare hairpinning.
+            # internal DNS server for queryName and fails unless every A record is
+            # global.gateway.loadBalancerIP or one of lanDnsCheck.alsoAccept. Catches
+            # LAN clients silently going out through public DNS and Cloudflare.
+            # alsoAccept is for a local detour that still works, e.g. a router in front
+            # of the cluster whose WAN IP port-forwards to the gateway.
+            {{- $accepted := prepend (.alsoAccept | default list) $.Values.global.gateway.loadBalancerIP }}
+            {{- $escaped := list }}
+            {{- range $accepted }}{{ $escaped = append $escaped (. | replace "." "\\.") }}{{ end }}
             dns_lan_gateway:
               prober: dns
               timeout: 5s
@@ -43,7 +49,7 @@ spec:
                 valid_rcodes: [NOERROR]
                 validate_answer_rrs:
                   fail_if_not_matches_regexp:
-                    - {{ printf ".*\\s+IN\\s+A\\s+%s$" ($.Values.global.gateway.loadBalancerIP | replace "." "\\.") | quote }}
+                    - {{ printf ".*\\s+IN\\s+A\\s+(%s)$" (join "|" $escaped) | quote }}
             {{- end }}
 
   destination:

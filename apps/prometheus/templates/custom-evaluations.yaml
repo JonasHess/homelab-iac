@@ -110,11 +110,11 @@ spec:
       annotations:
         summary: "Internal DNS not returning the gateway IP for *.{{ $.Values.global.domain }}"
         description: |
-          Internal DNS server {{ .dnsServer }} did not return {{ $.Values.global.gateway.loadBalancerIP }}
-          for {{ .queryName }} for >5min. LAN clients are silently hairpinning
-          through Cloudflare (slower, and LAN access dies if WAN/Cloudflare is
-          down). Check the DNS server's reachability and the *.{{ $.Values.global.domain }}
-          rewrite rule.
+          Internal DNS server {{ .dnsServer }} did not answer {{ .queryName }} with
+          {{ prepend (.alsoAccept | default list) $.Values.global.gateway.loadBalancerIP | join " or " }} for >5min.
+          LAN clients are likely resolving through public DNS and going out through
+          Cloudflare (slower, and LAN access dies if WAN/Cloudflare is down). Check
+          the DNS server's reachability and the *.{{ $.Values.global.domain }} rewrite rule.
       expr: |
         probe_success{job=~"probe/.*/lan-dns-probe"} == 0
       for: 5m
