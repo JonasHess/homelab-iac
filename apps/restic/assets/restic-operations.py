@@ -23,6 +23,9 @@ import yaml
 from kubernetes import client, config
 from kubernetes.client.rest import ApiException
 
+# restic exits with this code only when the repository does not exist (restic >= 0.17).
+RESTIC_EXIT_REPOSITORY_MISSING = 10
+
 class ResticOperationsError(Exception):
     """Custom exception for restic operations errors"""
     pass
@@ -185,7 +188,12 @@ class ResticOperations:
             raise ResticOperationsError(f"Error resolving {namespace}/{pvc_name}: {e}")
     
     def run_restic_command(self, args: List[str], timeout: int = 3600, stream_output: bool = False) -> Tuple[bool, str, str]:
-        """Execute a restic command with proper error handling"""
+        """Execute a restic command with proper error handling.
+
+        Sets self.last_exit_code to restic's exit code, or None when restic did not
+        finish (timeout, could not be started).
+        """
+        self.last_exit_code = None
         try:
             self.logger.info(f"Executing: restic {' '.join(args)}")
             
@@ -211,6 +219,7 @@ class ResticOperations:
                         stdout_lines.append(line)
                 
                 process.wait(timeout=timeout)
+                self.last_exit_code = process.returncode
                 success = process.returncode == 0
                 stdout = '\n'.join(stdout_lines)
                 stderr = ""
@@ -224,6 +233,7 @@ class ResticOperations:
                     timeout=timeout,
                     check=False
                 )
+                self.last_exit_code = result.returncode
                 success = result.returncode == 0
                 stdout = result.stdout
                 stderr = result.stderr
@@ -248,12 +258,21 @@ class ResticOperations:
         """Initialize restic repository if it doesn't exist"""
         self.logger.info("Checking/initializing restic repository...")
         
-        # Check if repository exists
-        success, stdout, stderr = self.run_restic_command(["snapshots", "--json"])
+        success, stdout, stderr = self.run_restic_command(["cat", "config"])
         
         if success:
             self.logger.info("Repository already initialized")
             return True
+        
+        # Only this exit code means the repository is missing. Anything else (storage
+        # backend down, wrong password, lock) is left to fail the run: init cannot fix
+        # it, and init's own "already initialized" error would hide the real cause.
+        if self.last_exit_code != RESTIC_EXIT_REPOSITORY_MISSING:
+            self.logger.error(
+                f"Cannot open the restic repository (restic exit code {self.last_exit_code}), "
+                f"so no backup runs. Is the storage backend reachable? restic said: {stderr.strip()}"
+            )
+            return False
         
         # Initialize repository
         self.logger.info("Initializing new repository...")
@@ -298,7 +317,7 @@ class ResticOperations:
         self.logger.info(f"Starting backup execution for {len(items)} items")
         
         if not self.initialize_repository():
-            raise ResticOperationsError("Failed to initialize repository")
+            raise ResticOperationsError("Restic repository is not usable, see the error above")
         
         results = {}
         today_tag = f"backup-{datetime.now().strftime('%Y%m%d')}"
