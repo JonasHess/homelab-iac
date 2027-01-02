@@ -42,6 +42,30 @@ spec:
       for: 10m
       labels:
         severity: critical
+    - alert: BackupLastRunFailed
+      annotations:
+        summary: "The last run of {{ `{{ $labels.cronjob }}` }} failed"
+        description: |
+          The most recent run of the CronJob {{ `{{ $labels.cronjob }}` }} in namespace {{ `{{ $labels.namespace }}` }}
+          failed. Its Job is kept as a record of when it failed; the pod log says
+          why, for as long as the node keeps it. Clears when the next run succeeds.
+      # Stands in for KubeJobFailed on these jobs, which Alertmanager routes to "null":
+      # KubeJobFailed fires for as long as a failed Job exists, and failedJobsHistoryLimit
+      # keeps failed Jobs on purpose, so it would keep paging for a failure that a later
+      # run has already made good. This rule only looks at the latest run.
+      # A run that is still going (active > 0) has not failed yet. Same job names as
+      # BackupTooOld; keep them in step with the KubeJobFailed route in the prometheus
+      # chart (apps/prometheus/templates/prometheus-application.yaml).
+      expr: |
+        (
+          max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{cronjob=~"restic-backup|postgres-dump|vaultwarden-db-backup|.+-sqlite-backup"})
+            > max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob=~"restic-backup|postgres-dump|vaultwarden-db-backup|.+-sqlite-backup"})
+        )
+        and on (namespace, cronjob)
+          max by (namespace, cronjob) (kube_cronjob_status_active{cronjob=~"restic-backup|postgres-dump|vaultwarden-db-backup|.+-sqlite-backup"}) == 0
+      for: 10m
+      labels:
+        severity: warning
     - alert: BackupNeverSucceeded
       annotations:
         summary: "restic-backup has no successful run on record for 36 hours"

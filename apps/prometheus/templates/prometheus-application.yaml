@@ -137,6 +137,14 @@ spec:
                 - matchers:
                     - alertname = "InfoInhibitor"
                   receiver: "null"
+                # A failed Job of these backup CronJobs is kept on purpose, as a record of
+                # when backups failed, but KubeJobFailed fires for as long as it exists and
+                # would keep paging after a later run has succeeded. BackupLastRunFailed in
+                # the restic chart reports the latest run instead. Same job names as there.
+                - matchers:
+                    - alertname = "KubeJobFailed"
+                    - job_name =~ "(restic-backup|postgres-dump|vaultwarden-db-backup|.+-sqlite-backup)-[0-9]+"
+                  receiver: "null"
             # Copied verbatim from the kube-prometheus-stack defaults. They survived
             # until now only because this key was never specified: Helm replaces lists
             # rather than merging them, so declaring inhibit_rules at all takes ownership

@@ -173,3 +173,82 @@ tests:
       - eval_time: 65m
         alertname: CertificateExpiringSoon
         exp_alerts: []
+
+  - interval: 1m
+    name: BackupLastRunFailed fires when the latest run failed and none is running
+    input_series:
+      - series: 'kube_cronjob_status_last_schedule_time{cronjob="restic-backup", namespace="argocd"}'
+        values: '1000x30'
+      - series: 'kube_cronjob_status_last_successful_time{cronjob="restic-backup", namespace="argocd"}'
+        values: '500x30'
+      - series: 'kube_cronjob_status_active{cronjob="restic-backup", namespace="argocd"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BackupLastRunFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cronjob: restic-backup
+              namespace: argocd
+            exp_annotations:
+              summary: "The last run of restic-backup failed"
+              description: |
+                The most recent run of the CronJob restic-backup in namespace argocd
+                failed. Its Job is kept as a record of when it failed; the pod log says
+                why, for as long as the node keeps it. Clears when the next run succeeds.
+
+  - interval: 1m
+    name: BackupLastRunFailed stays silent while a run is in progress
+    input_series:
+      - series: 'kube_cronjob_status_last_schedule_time{cronjob="restic-backup", namespace="argocd"}'
+        values: '1000x30'
+      - series: 'kube_cronjob_status_last_successful_time{cronjob="restic-backup", namespace="argocd"}'
+        values: '500x30'
+      - series: 'kube_cronjob_status_active{cronjob="restic-backup", namespace="argocd"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BackupLastRunFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: BackupLastRunFailed clears once a run succeeds after the failed one
+    input_series:
+      - series: 'kube_cronjob_status_last_schedule_time{cronjob="restic-backup", namespace="argocd"}'
+        values: '1000x30'
+      - series: 'kube_cronjob_status_last_successful_time{cronjob="restic-backup", namespace="argocd"}'
+        values: '500x15 3000x15'
+      - series: 'kube_cronjob_status_active{cronjob="restic-backup", namespace="argocd"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: BackupLastRunFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cronjob: restic-backup
+              namespace: argocd
+            exp_annotations:
+              summary: "The last run of restic-backup failed"
+              description: |
+                The most recent run of the CronJob restic-backup in namespace argocd
+                failed. Its Job is kept as a record of when it failed; the pod log says
+                why, for as long as the node keeps it. Clears when the next run succeeds.
+      - eval_time: 20m
+        alertname: BackupLastRunFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: BackupLastRunFailed ignores the yearly restore job
+    input_series:
+      - series: 'kube_cronjob_status_last_schedule_time{cronjob="restic-restore", namespace="argocd"}'
+        values: '1000x30'
+      - series: 'kube_cronjob_status_last_successful_time{cronjob="restic-restore", namespace="argocd"}'
+        values: '500x30'
+      - series: 'kube_cronjob_status_active{cronjob="restic-restore", namespace="argocd"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BackupLastRunFailed
+        exp_alerts: []
